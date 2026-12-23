@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.csv text eol=lf
+*.cbor -text
+*.wasm -text
+examples/t1/** -text
+examples/f25-approval/** -text
+qa/denials/** -text

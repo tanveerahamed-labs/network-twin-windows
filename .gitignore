@@ -1,0 +1,12 @@
+/target/
+/dist/
+/.local/
+*.db
+*.db-*
+*.sqlite*
+*.log
+*.exe
+*.dll
+.env
+
+/graphify-out/
