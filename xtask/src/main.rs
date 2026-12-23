@@ -128,7 +128,13 @@ fn main() -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .context("no root")?;
-    env::set_current_dir(root)?;
+    // A shared target may retain an xtask compiled under a different
+    // checkout. Never redirect nested Cargo to that other checkout.
+    let requested = env::current_dir()?.canonicalize()?;
+    ensure!(
+        requested == root.canonicalize()?,
+        "start xtask at this checkout's root using its own CARGO_TARGET_DIR"
+    );
     let dir = env::var_os("CARGO_TARGET_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| root.join("target"));

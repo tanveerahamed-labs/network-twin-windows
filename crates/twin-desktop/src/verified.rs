@@ -49,7 +49,7 @@ pub(super) fn profile() -> PathBuf {
     if std::env::var_os("S1_CAPTURE_CASE").is_some() {
         return std::env::current_dir().expect("QA working folder");
     }
-    PathBuf::from(r"C:\NetworkTwin\Private\S1\R2\training-ledger")
+    PathBuf::from(r"C:\NetworkTwin\Private\S2\training-ledger")
 }
 impl Viewer {
     pub(super) fn new(limited_only: bool) -> Self {

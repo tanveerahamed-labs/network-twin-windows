@@ -1,5 +1,6 @@
 //! Desktop and command line share Draft, Inspection and the exact same reader.
 #![forbid(unsafe_code)]
+mod explain;
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
@@ -10,7 +11,7 @@ use twin_runtime::{Draft, decode, exchange, input, store::Catalog};
 #[command(
     name = "twin",
     version,
-    about = "Local network twin | Orders 1.0 synthetic evidence inspection",
+    about = "Local Network Twin | S1 evidence and S2 explanations",
     after_help = "Examples: twin demo --case 1  |  twin inspect examples/orders --training  |  twin demo --limited --json"
 )]
 struct Options {
@@ -57,6 +58,8 @@ impl From<Shape> for Form {
 }
 #[derive(Subcommand)]
 enum Action {
+    /// Run or reopen an offline S2 explanation.
+    Explain(explain::Explain),
     /// Inspect one unbound synthetic .txt, .cfg or .log as inert UTF-8.
     Text {
         path: PathBuf,
@@ -241,6 +244,7 @@ fn ledger(d: &Inputs) {
 fn run(options: Options) -> Result<()> {
     let cancel = twin_runtime::cli_cancel()?;
     let (draft, saving) = match options.command {
+        Action::Explain(args) => return explain::execute(args, options.json, cancel),
         Action::Handoff {
             folder,
             case,

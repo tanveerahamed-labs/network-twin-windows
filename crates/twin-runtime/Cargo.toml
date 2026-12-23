@@ -7,6 +7,7 @@ publish.workspace = true
 
 
 [dependencies]
+twin-explain.workspace=true
 twin-channel={path="../twin-channel"}
 twin-core.workspace = true
 anyhow.workspace = true

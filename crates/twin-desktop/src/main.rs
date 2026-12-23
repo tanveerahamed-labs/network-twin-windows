@@ -23,6 +23,7 @@ use twin_runtime::{
 };
 #[cfg(feature = "capture")]
 mod capture;
+mod explain;
 mod paint;
 mod plain;
 mod verified;
@@ -284,6 +285,7 @@ const CASES: &[(u16, &str)] = &[
 ];
 struct App {
     viewer: verified::Viewer,
+    desk: explain::Desk,
     plain: Option<plain::Plain>,
     page: Page,
     applied: Option<Draft>,
@@ -321,6 +323,7 @@ impl App {
         let limited = std::env::args_os().skip(1).any(|a| a == "--reader2");
         let mut a = Self {
             viewer: verified::Viewer::new(limited),
+            desk: explain::Desk::new(),
             plain: None,
             page: Page::Inspect,
             applied: None,
@@ -406,7 +409,12 @@ impl App {
                 return a;
             }
         }
-        a.queue(Job::Example(a.example), &cc.egui_ctx);
+        #[cfg(feature = "capture")]
+        if a.capture.case.is_some() {
+            a.queue(Job::Example(a.example), &cc.egui_ctx);
+            return a;
+        }
+        a.desk.enter(&cc.egui_ctx);
         a
     }
     fn queue(&mut self, task: Job, ctx: &Context) {
@@ -896,6 +904,14 @@ impl App {
             self.viewer.enter();
         }
         ui.add_space(20.);
+        if ui
+            .add_enabled_ui(self.work.is_none(), |ui| nav(ui, "S2   Explain", false))
+            .inner
+            .clicked()
+        {
+            self.desk.enter(ui.ctx());
+        }
+        ui.add_space(10.);
         ui.label(caption("PUBLIC EXERCISES").color(LIGHT));
         ui.add_enabled_ui(self.work.as_ref().is_none_or(|w| w.cancellable), |ui| {
             let before = self.example;
@@ -1723,6 +1739,13 @@ impl eframe::App for App {
         #[cfg(feature = "capture")]
         self.during_load();
         self.poll(ctx);
+        if self.desk.visible() {
+            self.desk.show(ctx);
+            if !self.desk.visible() && self.applied.is_none() && self.work.is_none() {
+                self.queue(Job::Example(self.example), ctx);
+            }
+            return;
+        }
         if self.plain.is_some() {
             self.plain_view(ctx);
             #[cfg(feature = "capture")]
@@ -1929,14 +1952,15 @@ fn main() -> eframe::Result {
         .with_inner_size([1290., 822.])
         .with_min_inner_size([1030., 690.]);
     #[cfg(feature = "capture")]
-    let viewport = if std::env::var_os("S1_CAPTURE_CASE").is_some() {
-        viewport
-            .with_active(false)
-            .with_taskbar(false)
-            .with_position([36., 42.])
-    } else {
-        viewport
-    };
+    let viewport =
+        if std::env::var_os("S1_CAPTURE_CASE").is_some() || std::env::var_os("S2_VIEW").is_some() {
+            viewport
+                .with_active(false)
+                .with_taskbar(false)
+                .with_position([36., 42.])
+        } else {
+            viewport
+        };
     let native = eframe::NativeOptions {
         viewport,
         renderer: eframe::Renderer::Glow,

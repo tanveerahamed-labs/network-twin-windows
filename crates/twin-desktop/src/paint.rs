@@ -129,13 +129,16 @@ pub fn tab(ui: &mut Ui, text: &str, sel: bool) -> Response {
     .on_hover_cursor(CursorIcon::PointingHand)
 }
 pub fn nav(ui: &mut Ui, item: &str, sel: bool) -> Response {
+    nav_height(ui, item, sel, 39.)
+}
+pub fn nav_height(ui: &mut Ui, item: &str, sel: bool, height: f32) -> Response {
     let c = if sel {
         Color32::from_rgb(28, 75, 82)
     } else {
         NAVY
     };
     let r = ui.add_sized(
-        [ui.available_width(), 39.],
+        [ui.available_width(), height],
         Button::new(headline(item, 14.).color(if sel { MINT } else { LIGHT }))
             .fill(c)
             .stroke(Stroke::NONE)

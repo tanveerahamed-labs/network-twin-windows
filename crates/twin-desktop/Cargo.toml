@@ -10,6 +10,8 @@ name = "NetworkTwin"
 path = "src/main.rs"
 
 [dependencies]
+twin-explain.workspace=true
+serde_json.workspace=true
 anyhow.workspace = true
 image = {version = "=0.25.10", optional = true, default-features = false, features=["png"]}
 twin-core.workspace = true

@@ -13,6 +13,7 @@ twin-core.workspace = true
 anyhow.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+twin-explain.workspace = true
 serde_json.workspace = true
 postcard.workspace = true
 

@@ -2,6 +2,7 @@
 #![deny(unsafe_code)]
 mod envelope;
 pub mod exchange;
+pub mod explain;
 mod intake;
 #[allow(unsafe_code)]
 mod interrupt;

@@ -1,3 +1,70 @@
+# S2 Local R2 engineering notes
+
+The workbook uses one deterministic Rust domain crate, `twin-explain`. The desktop and CLI open questions through the same runtime and re-evaluate saved reviews. The pinned Windows reader runs an import-free WebAssembly parser in a disposable, bounded worker. Runtime evidence import is confined to the prepared Windows environment. This release has no automatic background jobs or device integrations.
+
+## Interpret evidence carefully
+
+- A question and its later observations travel through separate typed envelopes. A review binds original bytes, study, scope, applied work budget, result and result commitment. Reopening recomputes the result from the stored input before comparing bytes.
+- Blank forms do not carry authority. A detailed form separates a model digest from each observed record's time, exercise, observer, trial, actual branch, endpoint, direction and phase. An observation must reach its own required terminal. An unrelated connection, a control permit, a missing packet in a lossy capture and an absent trial are insufficient.
+- An evidence family is a declared synthetic identity. Repeated copies are not independent confirmations. The application can check local consistency and conflicting reuse of known locators. It cannot establish the independence of an actual organization or observer.
+- Context, authority and clock declarations are modeling assumptions. The local records are unsigned. The application provides neither verified production access control nor an external time authority.
+- The same rule applies to limited receipts. The restricted interface constrains fields in the response. Opening a full file on the same computer does not establish a new privacy boundary.
+
+## Local profiles
+
+| Profile | Explicit limits and interpretation |
+|---|---|
+| Card | Four required subjects A, B, G and X in W. Z cannot fill missing W evidence. Documentation IPv4 addresses, explicit TCP sockets, independently bound proxy, member and database legs. A member can have separate data size, encapsulation, MTU, fragment, recovery and retry evidence. |
+| Policy | Up to 24 policy editions and 64 instructions per table. Six binary uncertainty keys at most. Location, chain, priority and continuation determine the winner. Unknown insertion order and an unknown suffix remain distinguishable. |
+| Direct | One or two ordered mappings with port changes. One pair or a complete five-phase exercise. At most 16 stages per leg and four shared binary choices. Every required return binding needs its own owner and epoch. A logical translation device may name a physical peer through the supplied pipeline. |
+| Time | A UTC second in one synthetic day, or exact decimal-string nanosecond instants for the precision study. A point is distinct from a half-open interval. A label or address alone does not establish incarnation. Up to 96 visible, scoped origins and 1,024 intake entries. |
+| Service | Up to 32 requests, 512 attempts and 512 events. One request may have multiple attempts sharing an upstream connection. Keep connection, generation, stream, cache origin, request, operation and transaction distinct. Deadlines for effect and fulfillment are separate. |
+| Capacity | One concurrent-slot resource dimension. Up to 32 demand reports, eight server aliases, 16 implementations and 128 vectors per implementation. Up to 256 worlds and 1,024 joint checks. Physical identity, release evidence, selector order, competing grants and possible supply snapshots affect different claims. |
+| Cohort | One network model, one resource ledger, explicit server bindings and either independent alternatives or an admitted relation between the two. Up to 256 joint rows. The selected service check and the requirement for every branch are shown separately. |
+| Decisions | One exclusive choice per attempt. Up to 64 finite assignments, eight actions, four outcomes per action and eight named scenarios. A strategy uses the same action throughout each indistinguishable group. The bounded model does not synthesize adaptive retry policies. |
+| Assessment | Up to 512 observed events. A transaction join requires operation and attempt keys, scoped selector and service identities, common event references, the measured branch and an independent journal. The result concerns that specific attempt. |
+
+Use `--list` to discover the public exercises for a study. Use `--emit` to inspect the exact input shape. Question intake and normalized JSON each have a 512 KiB bound. A full saved answer is limited to 16 MiB. Fresh names are required for exports. Record identity and native priority are different from a file's array order.
+
+## How to construct a new synthetic measurement
+
+The network forecast must already be saved. The operation binding resides in `linkage.binding` in the observation form. Only the expected request and transaction context are inputs to its trial locator. The matching acceptance and measurement records must supply that locator independently. Reassigning an existing observation to a different question is invalid.
+
+For the synthetic issuer, use the public Rust `Binding::qualified_trial()` method. It returns the lowercase SHA-256 of a compact UTF-8 JSON array in the declared serializer field order, without whitespace. With `b` denoting the binding, the following lists the fields in order.
+
+```text
+["linked-trial/1", b.forecast, b.subject, b.utc_day_ns, b.scope,
+ b.service_scope, b.key, [b.member, b.member_principal],
+ [b.principal, b.account, b.target], [b.bridge, b.reply]]
+```
+
+Preserve the nested key order from the emitted example. UTC nanoseconds are decimal strings. The same value must identify the original acceptance event and the trial in the measured records. This construction checks internal consistency only. It establishes no authority. A second issuer needs a separate scoped grant and direct registry evidence. Payload samples compare opaque synthetic identifiers. No raw payload, receipt signature or causal acknowledgment is inferred.
+
+For a service dispatch window, define the issuer, tenant, service, exact day, attempt namespace and routing scope in the profile. The qualifying window and each event must be covered by its own observer at the relevant time. A half-open nanosecond window may be narrower than the inclusive client-attempt interval. The service and historical clock use the same knowledge cut. A single alias across unrelated issuers carries no identity proof.
+
+## Work and failure semantics
+
+A completed answer can have unresolved claims. A partial computation has no completed digest. The flow work unit is a bounded trajectory for one subject in a shared assignment. Cohort work also charges one bounded capacity evaluation and each joined row. The order exercise has its own declared units. Studies without a prefix profile reject shortened budgets. The worker profiles are 1, 4 or 16 with at most two physical evaluations active in the ordered scheduler. Work order is deterministic. These examples do not establish the architecture's full-scale expansion or timing targets.
+
+## Reproduction from source
+
+Use the prepared C: development environment, pinned Rust 1.100.1 GNU toolchain, Windows libraries, the installed wasm32-unknown-unknown target and existing local Cargo cache. Keep the checkout and target directory on C:. Run from this checkout’s root with its own target directory. The build helper checks its source checkout before starting the paired build. The included xtask builds the reader first and binds the desktop, CLI and worker to the companion binaries.
+
+```powershell
+cargo fmt --all -- --check
+cargo run --offline --locked -p xtask -- lint
+cargo run --offline --locked -p xtask -- test
+cargo run --offline --locked -p xtask -- build
+```
+
+The emitted `PAIR=` directory is the runnable set. Keep the files together. The capture build is reserved for QA. The shipping development archive contains the ordinary desktop. Results and qualification boundaries belong to the accompanying verification report.
+
+---
+
+# S1 evidence workspace reference
+
+The historical notes below apply to the original workspace included in this build.
+
 # Engineering notes | S1 local R2
 
 This is an unsigned Windows development build for the synthetic Orders training environment. Data signatures authenticate the included test records against their pinned exercise issuers. They do not sign the application or prove production deployment.

@@ -261,7 +261,19 @@ mod abi {
     pub extern "C" fn parse_frame() -> u32 {
         BUFFER.with(|b| {
             let mut slot = b.borrow_mut();
-            let encoded = if let Some(raw) = slot.strip_prefix(TEXT_PROTOCOL.as_bytes()) {
+            let encoded = if slot.starts_with(twin_explain::S2_PROTOCOL)
+                || slot.starts_with(twin_explain::OBS_PROTOCOL)
+            {
+                let (is_observation, raw) =
+                    if let Some(raw) = slot.strip_prefix(twin_explain::S2_PROTOCOL) {
+                        (false, raw)
+                    } else {
+                        (true, &slot[twin_explain::OBS_PROTOCOL.len()..])
+                    };
+                let reply = twin_explain::receive(raw, is_observation)
+                    .map_err(|_| "Invalid or unsupported synthetic records".to_owned());
+                postcard::to_allocvec(&reply).ok()
+            } else if let Some(raw) = slot.strip_prefix(TEXT_PROTOCOL.as_bytes()) {
                 serde_json::to_vec(&TextReply {
                     protocol: TEXT_PROTOCOL.into(),
                     result: unbound(raw).map_err(|e| e.to_string()),

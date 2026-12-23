@@ -1,3 +1,11 @@
+# Network Twin · S2 Local R2
+
+Start with [the S2 guide](S2_START.md) for the Orders exercises, then [the engineering notes](VALIDATION.md) for the local build and evidence limits. This source snapshot is for synthetic analysis in the prepared Windows environment.
+
+The following reference is retained for the earlier S1 Evidence workspace.
+
+---
+
 # Network Twin • S1 local R2
 
 **Windows x64 development snapshot 0.2.0-local.2**  

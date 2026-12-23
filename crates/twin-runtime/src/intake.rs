@@ -13,7 +13,7 @@ use std::{
 };
 use twin_core::{reason::Mode, *};
 static SERIAL: AtomicU64 = AtomicU64::new(1);
-const WORK: &str = r"C:\NetworkTwin\Private\S1\R2\attempts";
+const WORK: &str = r"C:\NetworkTwin\Private\S2\attempts";
 pub(crate) fn next(kind: &str) -> Result<PathBuf> {
     let dir = Dir::open(std::path::Path::new(WORK))?;
     let time = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();

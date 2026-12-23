@@ -10,6 +10,7 @@ name = "twin"
 path = "src/main.rs"
 
 [dependencies]
+twin-explain.workspace=true
 twin-core.workspace = true
 twin-runtime.workspace = true
 anyhow.workspace = true
