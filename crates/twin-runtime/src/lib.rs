@@ -1,18 +1,23 @@
 //! C:-local training adapter. Neither front end links the CSV decoder.
 #![deny(unsafe_code)]
+pub mod compare;
 mod envelope;
 pub mod exchange;
 pub mod explain;
+pub mod installed_reader;
 mod intake;
 #[allow(unsafe_code)]
 mod interrupt;
 mod journal;
 pub use intake::conversation;
+pub mod lineage;
 pub mod ordered;
+pub mod recipient_trust;
 pub mod replay;
 mod role_decode;
 pub mod runs;
 mod training;
+pub mod windows_time;
 pub use interrupt::cli_cancel;
 pub mod input;
 #[cfg(windows)]
@@ -38,6 +43,19 @@ use twin_core::{
     reason::{Inspection, Mode},
     *,
 };
+
+/// True only if Windows reports a single allowed logical processor in
+/// one processor group. This hint never changes the host configuration.
+pub fn single_processor_mask() -> bool {
+    #[cfg(windows)]
+    {
+        job::one_logical_processor()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
 
 pub fn reader_digest() -> &'static str {
     option_env!("TWIN_MODULE_PIN").unwrap_or("unpaired")
@@ -117,10 +135,17 @@ pub(crate) fn worker_exchange(packet: Vec<u8>, cancel: &AtomicBool) -> Result<Ve
                 }
                 anyhow::bail!("reading cancelled or timed out. Nothing admitted")
             }
-            if let Some(status) = reader.try_wait()? {
+            #[cfg(windows)]
+            if let Some(status) = reader.wait_for_completion()? {
                 break status;
             }
-            thread::sleep(Duration::from_millis(8))
+            #[cfg(not(windows))]
+            {
+                if let Some(status) = reader.try_wait()? {
+                    break status;
+                }
+                thread::sleep(Duration::from_millis(8))
+            }
         };
         drop(reader);
         let sent = send

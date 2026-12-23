@@ -80,7 +80,24 @@ pub(crate) fn evaluate(
         match evaluator(inputs, budget) {
             Err(e) if e.is::<reason::Interrupted>() => {
                 let stop = e.downcast::<reason::Interrupted>()?;
-                verified.interrupted(stop.prefix, &stop.next, stop.cancelled, &mut checkpoint)?
+                ensure!(
+                    !stop.cancelled || cancel.load(Ordering::Acquire),
+                    "unconfirmed evaluator cancellation"
+                );
+                if stop.cancelled && stop.prefix < verified.progress().prefix {
+                    // The evaluator is replaying the already verified inputs. Its
+                    // cursor identifies where it noticed cancellation, not a new
+                    // commit boundary. Only the ordered verifier may set that boundary.
+                    verified
+                        .cancelled(|p| journal.cancel_during_replay(p, stop.prefix, &stop.next))?
+                } else {
+                    verified.interrupted(
+                        stop.prefix,
+                        &stop.next,
+                        stop.cancelled,
+                        &mut checkpoint,
+                    )?
+                }
             }
             Err(_) if cancel.load(Ordering::Acquire) => verified.cancelled(&mut checkpoint)?,
             Err(e) => return Err(e),
@@ -161,3 +178,6 @@ pub fn run(request: Run<'_>, cancel: &AtomicBool) -> Result<Outcome> {
         answer: done.answer,
     })
 }
+
+#[cfg(test)]
+mod replay_tests;

@@ -1,15 +1,16 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "xtask"]
-default-members = ["crates/twin-explain", "crates/twin-channel", "crates/twin-core", "crates/twin-reader", "crates/twin-runtime", "crates/twin-cli", "crates/twin-worker", "xtask"]
+default-members = ["crates/twin-compare", "crates/twin-explain", "crates/twin-channel", "crates/twin-core", "crates/twin-reader", "crates/twin-runtime", "crates/twin-cli", "crates/twin-worker", "xtask"]
 
 [workspace.package]
-version = "0.3.0-local.2"
+version = "0.4.0-local.6"
 edition = "2024"
 rust-version = "1.88"
 publish = false
 
 [workspace.dependencies]
+twin-compare = { path = "crates/twin-compare" }
 twin-explain = { path = "crates/twin-explain" }
 twin-core = { path = "crates/twin-core" }
 twin-runtime = { path = "crates/twin-runtime" }
@@ -39,20 +40,21 @@ codegen-units = 4
 # desktop debug build and limit compile-time CPU use independently.
 [profile.dev.package.wasmi]
 opt-level = 3
+codegen-units = 4
 [profile.dev.package.wasmi_core]
 opt-level = 2
 [profile.dev.package.twin-worker]
 opt-level = 2
 [profile.dev.package.twin-runtime]
-opt-level = 1
-[profile.dev.package.twin-core]
 opt-level = 2
+[profile.dev.package.twin-core]
+opt-level = 3
 [profile.dev.package.serde_json]
 opt-level = 2
 [profile.dev.package.sha2]
 opt-level = 2
 [profile.dev.package.twin-cli]
-opt-level = 1
+opt-level = 2
 [profile.dev.package.postcard]
 opt-level = 2
 [profile.dev.package.twin-channel]
@@ -60,3 +62,52 @@ opt-level = 2
 
 [profile.dev.package.twin-explain]
 opt-level = 1
+
+# Native startup still validates the entire guest on each request.
+# Keep assertions, checked arithmetic and the one-process boundary.
+[profile.dev.package.wasmi_ir]
+opt-level = 3
+[profile.dev.package.wasmi_collections]
+opt-level = 2
+[profile.dev.package.wasmparser]
+opt-level = 2
+
+# The same front end handles large evidence in both the QA and ordinary builds.
+[profile.dev.package.twin-desktop]
+opt-level = 2
+[profile.dev.package.egui]
+opt-level = 2
+[profile.dev.package.epaint]
+opt-level = 2
+[profile.dev.package.egui_glow]
+opt-level = 2
+
+# The QA first-frame marker stays after encoding the complete PNG.
+[profile.dev.package.image]
+opt-level = 2
+[profile.dev.package.png]
+opt-level = 2
+[profile.dev.package.fdeflate]
+opt-level = 2
+
+# Keep interaction, accessibility and frame timing intact. Compile the
+# native event loop, widget integration and colour math with optimizations
+# even for these local builds, retaining development safety checks.
+[profile.dev.package.eframe]
+opt-level = 2
+[profile.dev.package.egui-winit]
+opt-level = 2
+[profile.dev.package.emath]
+opt-level = 2
+[profile.dev.package.ecolor]
+opt-level = 2
+[profile.dev.package.winit]
+opt-level = 2
+[profile.dev.package.glow]
+opt-level = 2
+[profile.dev.package.accesskit_consumer]
+opt-level = 2
+[profile.dev.package.accesskit_windows]
+opt-level = 2
+[profile.dev.package.accesskit_winit]
+opt-level = 2

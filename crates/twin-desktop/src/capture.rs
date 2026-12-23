@@ -2,7 +2,9 @@
 use super::*;
 pub(super) struct Capture {
     pub(super) case: Option<u16>,
-    pub(super) visible: Option<String>,
+    visible: Option<String>,
+    drawn_on: Option<u64>,
+    field_run: bool,
     launched: std::time::Instant,
     send_start: Option<std::time::Instant>,
     last: Option<(std::time::Instant, String)>,
@@ -19,9 +21,12 @@ impl Capture {
             .and_then(|v| v.parse().ok());
         Self {
             case,
+            field_run: case == Some(exercise::F25)
+                && std::env::var("S1_CAPTURE_VIEW").as_deref() == Ok("field"),
             launched: std::time::Instant::now(),
             send_start: None,
             visible: None,
+            drawn_on: None,
             last: None,
             warm: None,
             index: 0,
@@ -30,8 +35,56 @@ impl Capture {
             expected: String::new(),
         }
     }
+
+    pub(super) fn draw_query(&mut self, ctx: &Context) {
+        let Some(label) = &self.visible else { return };
+        let response = egui::Window::new("Warm query")
+            .id(Id::new("warm-label"))
+            .fade_in(false)
+            .title_bar(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_BOTTOM, vec2(0., -12.))
+            .show(ctx, |ui| {
+                let rect = ui.label(mono(label)).rect;
+                !ui.is_sizing_pass()
+                    && ui.is_rect_visible(rect)
+                    && ui.opacity() > 0.0
+                    && ui.clip_rect().contains_rect(rect)
+            });
+        self.drawn_on = response
+            .is_some_and(|window| window.inner == Some(true))
+            .then(|| ctx.cumulative_frame_nr());
+    }
+
+    fn may_wait(start: std::time::Instant, now: std::time::Instant) -> bool {
+        now.saturating_duration_since(start) < Duration::from_secs(10)
+    }
+
+    fn query_frame_finished(&self, ctx: &Context) -> bool {
+        self.drawn_on
+            .is_some_and(|frame| frame < ctx.cumulative_frame_nr())
+    }
 }
 impl App {
+    pub(super) fn verify_capture_route(&self) {
+        if self.capture.field_run {
+            assert!(
+                !self.comparison.active
+                    && !self.desk.visible()
+                    && !self.viewer.visible()
+                    && self.plain.is_none()
+                    && !self.open_dialog
+                    && self.page == Page::Inspect
+                    && self.field == "members"
+                    && self.member.is_none()
+                    && self.event_offset == 0
+                    && self.example == exercise::F25
+                    && self.replacement.is_none(),
+                "measured inspection route changed"
+            );
+        }
+    }
+
     pub(super) fn during_load(&mut self) {
         if self.capture.case.is_some()
             && self.capture.step == 1
@@ -403,6 +456,20 @@ impl App {
                 return None;
             }
             3 => {
+                // A new egui window begins with an invisible sizing pass.
+                // Keep this same timed answer until a visible label has
+                // been submitted and a later frame has actually begun.
+                if let Some((start, _)) = &c.last
+                    && !c.query_frame_finished(ctx)
+                {
+                    assert!(
+                        Capture::may_wait(*start, Instant::now()),
+                        "warm label was never visibly submitted"
+                    );
+                    ctx.request_repaint();
+                    return None;
+                }
+                c.drawn_on = None;
                 if let Some((start, entry)) = c.last.take() {
                     writeln!(
                         c.warm.as_mut().unwrap(),
@@ -538,5 +605,79 @@ impl App {
         }
         ctx.request_repaint_after(Duration::from_millis(40));
         false
+    }
+}
+#[cfg(test)]
+mod warm_tests {
+    use super::*;
+
+    #[test]
+    fn sizing_and_extra_passes_never_complete_a_query_early() {
+        let ctx = Context::default();
+        let input = || RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1290., 822.))),
+            ..Default::default()
+        };
+        let mut capture = Capture::new();
+        capture.visible = Some("member  ·  A1  ·  A".into());
+        let _ = ctx.run(input(), |ctx| {
+            capture.draw_query(ctx);
+            assert!(capture.drawn_on.is_none());
+        });
+        assert!(!capture.query_frame_finished(&ctx));
+        let _ = ctx.run(input(), |ctx| {
+            if ctx.current_pass_index() == 0 {
+                ctx.request_discard("additional layout pass");
+            }
+            capture.draw_query(ctx);
+            assert!(!capture.query_frame_finished(ctx));
+        });
+        assert!(capture.query_frame_finished(&ctx));
+    }
+
+    #[test]
+    fn each_label_waits_for_its_own_visible_frame() {
+        let mut capture = Capture::new();
+        let ctx = Context::default();
+        for label in [
+            "member  ·  A1  ·  A",
+            "page  ·  65529  ·  6-E65530-E65535-123456789abcdef0123456789",
+            "cell  ·  65535  ·  26213686-26213822-0123456789abcde",
+        ] {
+            capture.visible = Some(label.to_string());
+            capture.drawn_on = None;
+            for _ in 0..4 {
+                let input = RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1050., 700.))),
+                    ..Default::default()
+                };
+                let _ = ctx.run(input, |ctx| {
+                    capture.draw_query(ctx);
+                    assert!(!capture.query_frame_finished(ctx));
+                });
+                if capture.query_frame_finished(&ctx) {
+                    break;
+                }
+            }
+            assert!(capture.query_frame_finished(&ctx));
+        }
+    }
+
+    #[test]
+    fn hidden_label_cannot_advance_and_has_a_deadline() {
+        let ctx = Context::default();
+        let mut capture = Capture::new();
+        capture.visible = Some("binding  ·  C1  ·  not-listed".to_owned());
+        for _ in 0..3 {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(2., 2.))),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| capture.draw_query(ctx));
+            assert!(!capture.query_frame_finished(&ctx));
+        }
+        let start = std::time::Instant::now();
+        assert!(Capture::may_wait(start, start + Duration::from_secs(2)));
+        assert!(!Capture::may_wait(start, start + Duration::from_secs(10)));
     }
 }

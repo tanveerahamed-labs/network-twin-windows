@@ -89,10 +89,56 @@ record!(Subject {
     evidence: Source
 });
 record!(Factor { id: String, values: Vec<String> });
-record!(Test {
+/// Plain textual identities retain exact spelling. An explicitly numeric
+/// reading is normalized at intake, before the model joins it to any history.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "WireTest")]
+pub struct Test {
+    pub field: String,
+    pub equals: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WireTest {
     field: String,
-    equals: String
-});
+    equals: Equality,
+}
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum Equality {
+    Literal(String),
+    Numeric { unsigned_decimal: String },
+}
+impl TryFrom<WireTest> for Test {
+    type Error = anyhow::Error;
+    fn try_from(raw: WireTest) -> Result<Self> {
+        match raw.equals {
+            Equality::Literal(equals) => Ok(Self {
+                field: raw.field,
+                equals,
+            }),
+            Equality::Numeric { unsigned_decimal } => {
+                Self::unsigned_decimal(&raw.field, &unsigned_decimal)
+            }
+        }
+    }
+}
+impl Test {
+    /// Build an equality for an explicitly numeric factor whose domain uses
+    /// canonical unsigned decimals. Opaque identities retain exact spelling.
+    pub fn unsigned_decimal(field: &str, raw: &str) -> Result<Self> {
+        anyhow::ensure!(
+            crate::valid_id(field)
+                && (1..=64).contains(&raw.len())
+                && raw.bytes().all(|b| b.is_ascii_digit()),
+            "invalid decimal factor or reading"
+        );
+        Ok(Self {
+            field: field.into(),
+            equals: raw.parse::<u64>()?.to_string(),
+        })
+    }
+}
 // A row is a conjunction of equalities. A list of rows is a disjunction.
 // Only a 'when' guard may be empty (unconditional). Hard constraints use
 // factor names. Goals may additionally use $action, $outcome and $scenario.

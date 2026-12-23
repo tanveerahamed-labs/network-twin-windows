@@ -10,6 +10,7 @@ name = "NetworkTwin"
 path = "src/main.rs"
 
 [dependencies]
+twin-compare.workspace = true
 twin-explain.workspace=true
 serde_json.workspace=true
 anyhow.workspace = true

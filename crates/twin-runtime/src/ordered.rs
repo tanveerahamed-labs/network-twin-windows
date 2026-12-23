@@ -5,6 +5,7 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
+    fmt::Write as _,
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc::{RecvTimeoutError, sync_channel},
@@ -125,20 +126,29 @@ fn ledgers(inputs: &Inputs, scope: Audience, derived: bool) -> Result<[Option<Le
 #[derive(Clone, Copy)]
 enum Unit<'a> {
     Slot(Role, Option<Ledger>),
-    Row(&'a Sheet, usize),
+    Row {
+        sheet: &'a Sheet,
+        index: usize,
+        columns: usize,
+    },
 }
 
 impl Unit<'_> {
-    fn name(self) -> String {
+    fn write_name(self, out: &mut String) {
+        out.clear();
         match self {
-            Self::Slot(role, _) => role.id().to_owned(),
-            Self::Row(sheet, index) => format!("{}-{}", sheet.role, sheet.rows[index].ordinal),
+            Self::Slot(role, _) => out.push_str(role.id()),
+            Self::Row { sheet, index, .. } => {
+                write!(out, "{}-{}", sheet.role, sheet.rows[index].ordinal)
+                    .expect("writing to String");
+            }
         }
     }
 }
 
 struct Plan<'a> {
-    inputs: &'a Inputs,
+    // Only the admitted sheets and their schema widths, indexed by role.
+    sheets: [Option<(&'a Sheet, usize)>; 6],
     scope: Audience,
     derived: bool,
     ledger: [Option<Ledger>; 6],
@@ -153,9 +163,13 @@ impl Plan<'_> {
                 return Unit::Slot(role, self.ledger[role as usize]);
             }
             n -= 1;
-            if let Some(sheet) = self.inputs.get(&role) {
+            if let Some((sheet, columns)) = self.sheets[role as usize] {
                 if n < sheet.rows.len() {
-                    return Unit::Row(sheet, n);
+                    return Unit::Row {
+                        sheet,
+                        index: n,
+                        columns,
+                    };
                 }
                 n -= sheet.rows.len();
             }
@@ -205,7 +219,7 @@ fn valid_fact(role: Role, row: &Row) -> bool {
     }
 }
 
-fn witness(unit: Unit<'_>, derived: bool) -> Option<Hash> {
+fn witness(unit: Unit<'_>, derived: bool, scratch: &mut wire::RowBuffer) -> Option<Hash> {
     let mut h = Sha256::new();
     match unit {
         Unit::Slot(role, ledger) => {
@@ -223,7 +237,11 @@ fn witness(unit: Unit<'_>, derived: bool) -> Option<Hash> {
                 }
             }
         }
-        Unit::Row(sheet, index) => {
+        Unit::Row {
+            sheet,
+            index,
+            columns,
+        } => {
             let row = sheet.rows.get(index)?;
             if row.ordinal == 0
                 || row.ordinal > sheet.counts.received
@@ -235,14 +253,14 @@ fn witness(unit: Unit<'_>, derived: bool) -> Option<Hash> {
             h.update(b"S1/row/1");
             // The wire encoder canonicalizes typed IPs, intervals, scopes and
             // field values. "file" is a neutral revision for this pre-evaluation pass.
-            frame(&mut h, &wire::row_bytes(row, "file"));
+            frame(&mut h, scratch.encode(row, "file"));
             if !derived {
                 let loc = sheet.lines.get(row.ordinal as usize - 1)?;
                 let line = &loc.line;
                 if line.start == 0
                     || line.end as usize > sheet.bytes
                     || line.end.checked_sub(line.start)? as usize > MAX_LINE
-                    || loc.cells.len() != sheet.role.header().split(',').count()
+                    || loc.cells.len() != columns
                 {
                     return None;
                 }
@@ -550,6 +568,24 @@ pub fn inspect_derived(
 fn execute(
     inputs: &Inputs,
     scope: Audience,
+    config: (bool, usize, u64),
+    cancel: &AtomicBool,
+    checkpoint: &mut impl FnMut(&Progress) -> Result<()>,
+    observe: &(impl Fn(usize, bool) + Sync),
+) -> Result<Verified> {
+    if crate::single_processor_mask() {
+        // A second in-flight request cannot use another CPU. Rotate the real
+        // workers one request at a time. Each check still updates the meters.
+        return execute_grouped::<{ WINDOW / ACTIVE }, 1>(
+            inputs, scope, config, cancel, checkpoint, observe,
+        );
+    }
+    execute_grouped::<1, ACTIVE>(inputs, scope, config, cancel, checkpoint, observe)
+}
+
+fn execute_grouped<const N: usize, const IN_FLIGHT: usize>(
+    inputs: &Inputs,
+    scope: Audience,
     (derived, workers, budget): (bool, usize, u64),
     cancel: &AtomicBool,
     checkpoint: &mut impl FnMut(&Progress) -> Result<()>,
@@ -557,9 +593,14 @@ fn execute(
 ) -> Result<Verified> {
     ensure!(matches!(workers, 1 | 4 | 16), "expected 1, 4 or 16 workers");
     let ledger = ledgers(inputs, scope, derived)?;
-    let len = scope.roles().len() + inputs.values().map(|s| s.rows.len()).sum::<usize>();
+    let mut sheets = [None; 6];
+    let mut len = scope.roles().len();
+    for (&role, sheet) in inputs {
+        sheets[role as usize] = Some((sheet, role.header().split(',').count()));
+        len += sheet.rows.len();
+    }
     let plan = Plan {
-        inputs,
+        sheets,
         scope,
         derived,
         ledger,
@@ -569,6 +610,8 @@ fn execute(
     hash.update(b"S1/ordered/1");
     hash.update([u8::from(derived)]);
     frame(&mut hash, scope.name().as_bytes());
+    let mut next_unit = String::new();
+    plan.unit(0).write_name(&mut next_unit);
     let mut verified = Verified {
         progress: Progress {
             workers_started: 0,
@@ -579,7 +622,7 @@ fn execute(
             rows_verified: 0,
             prefix: 0,
             total: (plan.len + fields(scope).len()) as u64,
-            next_unit: Some(plan.unit(0).name()),
+            next_unit: Some(next_unit),
             completed_digest: None,
             status: Status::Running,
         },
@@ -593,12 +636,20 @@ fn execute(
         return Ok(verified);
     }
     let meters = Meters::default();
+    let limit = budget.min(plan.len as u64) as usize;
+    // Give the first window to individual workers, including on very short
+    // receipts. Then rotate bounded contiguous groups over those same workers.
+    // The two endpoints derive the same width from a single ordinal.
+    const {
+        assert!(N > 0 && N <= WINDOW / ACTIVE);
+        assert!(IN_FLIGHT > 0 && IN_FLIGHT <= ACTIVE);
+    }
+    let width = move |i: usize| if i < WINDOW { 1 } else { N.min(limit - i) };
     thread::scope(|threads| -> Result<()> {
-        // Two outstanding tokens cover *all* queued, running and uncollected
-        // work. Dispatch is contiguous, so a missing head already owns a
-        // token. At most one later reply can occupy the two-place channel
-        // while the head is computing. Its own result slot is always free.
-        let (replies, received) = sync_channel::<(usize, Option<Hash>)>(ACTIVE);
+        // At most two requests are queued, running or waiting for collection.
+        // A worker executes only one primitive at a time. A missing head owns
+        // a request and its reply always has space, even when its peer finishes.
+        let (replies, received) = sync_channel::<(usize, [Option<Hash>; N])>(IN_FLIGHT);
         let mut senders = Vec::with_capacity(workers);
         for worker in 0..workers {
             if verified.stop(cancel) {
@@ -615,21 +666,28 @@ fn execute(
                     if ready.send(()).is_err() {
                         return;
                     }
-                    while let Ok(i) = inbox.recv() {
-                        if cancel.load(Ordering::Acquire) {
-                            break;
+                    // Worker-private storage is reused only after the previous
+                    // witness has consumed the entire canonical row.
+                    let mut scratch = wire::RowBuffer::default();
+                    while let Ok(first) = inbox.recv() {
+                        let mut results = [None; N];
+                        for (offset, slot) in results[..width(first)].iter_mut().enumerate() {
+                            if cancel.load(Ordering::Acquire) {
+                                return;
+                            }
+                            let i = first + offset;
+                            meters.start(worker);
+                            // Faults stay attached to their ordinal. Only the
+                            // coordinator can reject a proof at its proper turn.
+                            *slot = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                observe(i, false);
+                                witness(plan.unit(i), plan.derived, &mut scratch)
+                            }))
+                            .ok()
+                            .flatten();
+                            meters.end();
                         }
-                        meters.start(worker);
-                        // Always return a fixed-size reply, including on a worker
-                        // fault. Rejection has authority only at its ordered turn.
-                        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                            observe(i, false);
-                            witness(plan.unit(i), plan.derived)
-                        }))
-                        .ok()
-                        .flatten();
-                        meters.end();
-                        if output.send((i, result)).is_err() {
+                        if output.send((first, results)).is_err() {
                             break;
                         }
                     }
@@ -639,11 +697,12 @@ fn execute(
             senders.push(send);
         }
         drop(replies);
-        // No variable-size error or evidence buffers. At most 16 reply cells
-        // hold a 32-byte witness or an invalid marker. Each worker receives
-        // only an ordinal into borrowed, size-checked input.
+        // At most WINDOW distinct ordinals are ever in flight or parked.
+        // A reply must start at an actual pending request, never in its body.
         let mut parked: [Option<Option<Hash>>; WINDOW] = [None; WINDOW];
+        let mut pending = [false; WINDOW];
         let mut issued = 0usize;
+        let mut requests = 0usize;
         let mut outstanding = 0usize;
         'drive: while verified.progress.prefix < plan.len as u64 {
             if verified.stop(cancel) {
@@ -655,14 +714,15 @@ fn execute(
                 verified.hash.update(digest);
                 match plan.unit(head) {
                     Unit::Slot(..) => verified.progress.role_slots += 1,
-                    Unit::Row(..) => verified.progress.rows_verified += 1,
+                    Unit::Row { .. } => verified.progress.rows_verified += 1,
                 }
                 verified.progress.prefix += 1;
-                verified.progress.next_unit = Some(if head + 1 == plan.len {
-                    fields(scope)[0].to_owned()
+                let next = verified.progress.next_unit.get_or_insert_default();
+                if head + 1 == plan.len {
+                    fields(scope)[0].clone_into(next);
                 } else {
-                    plan.unit(head + 1).name()
-                });
+                    plan.unit(head + 1).write_name(next);
+                }
                 meters.read(&mut verified.progress);
                 if verified.stop(cancel) {
                     break;
@@ -670,29 +730,50 @@ fn execute(
                 checkpoint(&verified.progress)?;
                 continue;
             }
-            while outstanding < ACTIVE
-                && issued < plan.len
-                && (issued as u64) < budget
-                && issued - head < workers
-            {
+            while outstanding < IN_FLIGHT && issued < limit {
+                let window = if N == 1 || issued < WINDOW {
+                    workers
+                } else if head < WINDOW {
+                    // Drain the individual requests before changing width.
+                    break;
+                } else {
+                    workers.min(IN_FLIGHT) * N
+                };
+                let count = width(issued);
+                if issued - head + count > window {
+                    break;
+                }
                 if verified.stop(cancel) {
                     break 'drive;
                 }
-                senders[issued % workers]
+                senders[requests % workers]
                     .send(issued)
                     .context("worker unavailable")?;
+                pending[issued % WINDOW] = true;
                 outstanding += 1;
-                issued += 1;
+                requests += 1;
+                issued += count;
             }
             match received.recv_timeout(Duration::from_millis(10)) {
-                Ok((i, proof)) => {
-                    outstanding -= 1;
+                Ok((first, results)) => {
                     ensure!(
-                        i >= head && i < issued && parked[i % WINDOW].is_none(),
+                        first >= head && first < issued && pending[first % WINDOW],
                         "invalid worker reply"
                     );
-                    parked[i % WINDOW] = Some(proof);
-                    observe(i, true);
+                    pending[first % WINDOW] = false;
+                    outstanding -= 1;
+                    for (offset, proof) in results.into_iter().take(width(first)).enumerate() {
+                        if verified.stop(cancel) {
+                            break 'drive;
+                        }
+                        let i = first + offset;
+                        ensure!(
+                            i < issued && parked[i % WINDOW].is_none(),
+                            "invalid worker reply"
+                        );
+                        parked[i % WINDOW] = Some(proof);
+                        observe(i, true);
+                    }
                 }
                 Err(RecvTimeoutError::Timeout) => continue,
                 Err(RecvTimeoutError::Disconnected) if cancel.load(Ordering::Acquire) => break,
@@ -814,6 +895,362 @@ mod tests {
     }
 
     #[test]
+    fn reused_storage_preserves_each_checkpoint_and_the_input_digest() {
+        let mut view = receipt(101, Audience::Full);
+        let cancel = AtomicBool::new(false);
+        for derived in [false, true] {
+            if derived {
+                for sheet in view.sources.values_mut() {
+                    sheet.lines.clear();
+                    sheet.sha256.clear();
+                    sheet.bytes = 0;
+                }
+            }
+            // Walk the original input directly, including missing role slots.
+            // Each row uses the owned encoder and its own raw locator frames.
+            let ledger = ledgers(&view.sources, view.scope, derived).unwrap();
+            let mut names = Vec::new();
+            let mut expected = Sha256::new();
+            expected.update(b"S1/ordered/1");
+            expected.update([u8::from(derived)]);
+            frame(&mut expected, view.scope.name().as_bytes());
+            for &role in view.scope.roles() {
+                names.push(role.id().to_owned());
+                let slot = Unit::Slot(role, ledger[role as usize]);
+                expected.update(witness(slot, derived, &mut wire::RowBuffer::default()).unwrap());
+                let Some(sheet) = view.sources.get(&role) else {
+                    continue;
+                };
+                for row in &sheet.rows {
+                    names.push(row.id());
+                    let mut h = Sha256::new();
+                    h.update(b"S1/row/1");
+                    frame(&mut h, &wire::row_bytes(row, "file"));
+                    if !derived {
+                        for cell in &sheet.lines[row.ordinal as usize - 1].cells {
+                            h.update(cell.start.to_be_bytes());
+                            h.update(cell.end.to_be_bytes());
+                        }
+                    }
+                    expected.update(h.finalize());
+                }
+            }
+            let digest = expected.finalize();
+            names.push(fields(view.scope)[0].to_owned());
+            for workers in [1, 4, 16] {
+                let mut prefix = 0;
+                let verified = execute(
+                    &view.sources,
+                    view.scope,
+                    (derived, workers, u64::MAX),
+                    &cancel,
+                    &mut |p| {
+                        prefix += 1;
+                        assert_eq!(p.prefix, prefix as u64);
+                        assert_eq!(p.next_unit.as_ref(), Some(&names[prefix]));
+                        Ok(())
+                    },
+                    &|_, _| {},
+                )
+                .unwrap();
+                assert!(verified.ready());
+                assert_eq!(prefix + 1, names.len());
+                assert_eq!(verified.hash.finalize(), digest);
+            }
+        }
+    }
+
+    #[test]
+    fn grouped_transport_keeps_the_full_prefix_and_real_worker_counts() {
+        let mut view = receipt(42, Audience::Full);
+        let cancel = AtomicBool::new(false);
+        // Six roles, one listener and 42 members. The last packet is short.
+        let units = 49usize;
+        for derived in [false, true] {
+            if derived {
+                for sheet in view.sources.values_mut() {
+                    sheet.lines.clear();
+                    sheet.sha256.clear();
+                    sheet.bytes = 0;
+                }
+            }
+            for workers in [1, 4, 16] {
+                for budget in [0, 1, 15, 16, 17, 23, 24, 25, 31, 32, 33, 48, 49, u64::MAX] {
+                    let expected = budget.min(units as u64) as usize;
+                    let run = |grouped: bool, single: bool| {
+                        let mut trace = Vec::new();
+                        let mut checkpoint = |p: &Progress| {
+                            assert!(p.completed_digest.is_none());
+                            trace.push((
+                                p.prefix,
+                                p.role_slots,
+                                p.rows_verified,
+                                p.next_unit.clone(),
+                                p.status,
+                            ));
+                            Ok(())
+                        };
+                        let started = Mutex::new(Vec::new());
+                        let observe = |i: usize, parked: bool| {
+                            if !parked {
+                                started.lock().unwrap().push((i, thread::current().id()));
+                            }
+                        };
+                        let config = (derived, workers, budget);
+                        let v = if single {
+                            execute_grouped::<{ WINDOW / ACTIVE }, 1>(
+                                &view.sources,
+                                view.scope,
+                                config,
+                                &cancel,
+                                &mut checkpoint,
+                                &observe,
+                            )
+                        } else if grouped {
+                            execute_grouped::<{ WINDOW / ACTIVE }, ACTIVE>(
+                                &view.sources,
+                                view.scope,
+                                config,
+                                &cancel,
+                                &mut checkpoint,
+                                &observe,
+                            )
+                        } else {
+                            execute_grouped::<1, ACTIVE>(
+                                &view.sources,
+                                view.scope,
+                                config,
+                                &cancel,
+                                &mut checkpoint,
+                                &observe,
+                            )
+                        }
+                        .unwrap();
+                        let p = v.progress();
+                        assert_eq!(p.prefix as usize, expected);
+                        assert_eq!(p.workers_started, if budget == 0 { 0 } else { workers });
+                        assert_eq!(p.workers_participating, expected.min(workers));
+                        assert_eq!(p.peak_active == 0, expected == 0);
+                        assert!(p.peak_active <= ACTIVE.min(workers));
+                        let mut starts = started.into_inner().unwrap();
+                        if single {
+                            assert_eq!(p.peak_active, usize::from(expected != 0));
+                            assert!(starts.iter().map(|&(i, _)| i).eq(0..expected));
+                        }
+                        starts.sort_by_key(|&(i, _)| i);
+                        assert!(starts.iter().map(|&(i, _)| i).eq(0..expected));
+                        let ids: std::collections::HashSet<_> =
+                            starts.iter().map(|&(_, id)| id).collect();
+                        assert_eq!(ids.len(), p.workers_participating);
+                        (trace, v.hash.finalize())
+                    };
+                    let reference = run(false, false);
+                    assert_eq!(reference, run(true, false));
+                    assert_eq!(reference, run(true, true));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn single_request_policy_preserves_order_during_preemption() {
+        let view = receipt(42, Audience::Full);
+        let cancel = AtomicBool::new(false);
+        for workers in [1, 4, 16] {
+            let mut expected = None;
+            for _ in 0..4 {
+                let active = AtomicUsize::new(0);
+                let order = Mutex::new(Vec::new());
+                let mut seen = 0;
+                let v = execute_grouped::<{ WINDOW / ACTIVE }, 1>(
+                    &view.sources,
+                    view.scope,
+                    (false, workers, u64::MAX),
+                    &cancel,
+                    &mut |p| {
+                        seen += 1;
+                        assert_eq!(p.prefix, seen);
+                        assert_eq!(p.peak_active, 1);
+                        Ok(())
+                    },
+                    &|ordinal, parked| {
+                        if !parked {
+                            assert_eq!(active.fetch_add(1, Ordering::AcqRel), 0);
+                            if ordinal % 7 == 0 {
+                                thread::yield_now();
+                            }
+                            order
+                                .lock()
+                                .unwrap()
+                                .push((ordinal, thread::current().id()));
+                            assert_eq!(active.fetch_sub(1, Ordering::AcqRel), 1);
+                        }
+                    },
+                )
+                .unwrap();
+                assert_eq!(seen, 49);
+                assert_eq!(active.load(Ordering::Acquire), 0);
+                let order = order.into_inner().unwrap();
+                let ids: std::collections::HashSet<_> = order.iter().map(|q| q.1).collect();
+                assert_eq!(ids.len(), workers);
+                for (i, (ordinal, id)) in order.iter().enumerate() {
+                    let request = if i < WINDOW {
+                        i
+                    } else {
+                        WINDOW + (i - WINDOW) / (WINDOW / ACTIVE)
+                    };
+                    assert_eq!(i, *ordinal);
+                    assert_eq!(*id, order[request % workers].1);
+                }
+                let p = v.finish(&view, &cancel, |_| Ok(())).unwrap();
+                assert_eq!(p.peak_active, 1);
+                assert_eq!(p.workers_started, workers);
+                assert_eq!(p.workers_participating, workers);
+                assert_eq!(p.status, Status::Complete);
+                let encoded = serde_json::to_vec(&p).unwrap();
+                if let Some(reference) = &expected {
+                    assert_eq!(reference, &encoded);
+                }
+                expected = Some(encoded);
+            }
+        }
+    }
+
+    #[test]
+    fn single_request_cancel_fences_an_unreturned_group() {
+        let view = receipt(42, Audience::Full);
+        let cancel = AtomicBool::new(false);
+        let (release, waiting) = sync_channel(1);
+        let waiting = Mutex::new(waiting);
+        let acknowledged = AtomicBool::new(false);
+        let mut last = 0;
+        let mut terminal = Vec::new();
+        let v = execute_grouped::<{ WINDOW / ACTIVE }, 1>(
+            &view.sources,
+            view.scope,
+            (false, 4, u64::MAX),
+            &cancel,
+            &mut |p| {
+                if p.status == Status::Cancelled {
+                    terminal.push(p.clone());
+                    release.try_send(()).unwrap();
+                } else {
+                    last = p.prefix;
+                }
+                Ok(())
+            },
+            &|i, parked| {
+                assert!(i <= 19);
+                if !parked && i == 19 {
+                    cancel.store(true, Ordering::Release);
+                    let ok = waiting
+                        .lock()
+                        .unwrap()
+                        .recv_timeout(Duration::from_secs(5))
+                        .is_ok();
+                    acknowledged.store(ok, Ordering::Release);
+                }
+            },
+        )
+        .unwrap();
+        assert!(acknowledged.load(Ordering::Acquire));
+        assert_eq!(last, 16);
+        assert_eq!(terminal.as_slice(), std::slice::from_ref(v.progress()));
+        assert_eq!(v.progress().prefix, 16);
+        assert_eq!(v.progress().peak_active, 1);
+        assert!(v.progress().completed_digest.is_none());
+        assert!(!v.ready());
+    }
+
+    #[test]
+    fn grouped_fault_and_refused_checkpoint_stop_in_order() {
+        grouped_fault::<ACTIVE>();
+        grouped_fault::<1>();
+    }
+
+    fn grouped_fault<const REQUESTS: usize>() {
+        let view = receipt(42, Audience::Full);
+        for fail_worker in [false, true] {
+            let mut last = 0;
+            let result = execute_grouped::<{ WINDOW / ACTIVE }, REQUESTS>(
+                &view.sources,
+                view.scope,
+                (false, 4, u64::MAX),
+                &AtomicBool::new(false),
+                &mut |p| {
+                    assert!(p.completed_digest.is_none());
+                    last = p.prefix;
+                    ensure!(fail_worker || last != 23, "checkpoint refused");
+                    Ok(())
+                },
+                &|i, parked| {
+                    assert!(!fail_worker || parked || i != 23, "planned worker fault");
+                },
+            );
+            assert_eq!(last, 23);
+            let err = result.err().expect("fault must be reported");
+            assert_eq!(
+                err.to_string(),
+                if fail_worker {
+                    "invalid admitted row or worker failure"
+                } else {
+                    "checkpoint refused"
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn grouped_cancel_fences_a_stalled_partial_packet_before_join() {
+        let view = receipt(42, Audience::Full);
+        let cancel = AtomicBool::new(false);
+        let (holding, held) = sync_channel(1);
+        let held = Mutex::new(held);
+        let (release, wait) = sync_channel(1);
+        let wait = Mutex::new(wait);
+        let released_after_cancel = AtomicBool::new(false);
+        let mut terminal = Vec::new();
+        let v = execute_grouped::<{ WINDOW / ACTIVE }, ACTIVE>(
+            &view.sources,
+            view.scope,
+            (false, 4, u64::MAX),
+            &cancel,
+            &mut |p| {
+                if p.status == Status::Cancelled {
+                    terminal.push(p.clone());
+                    release.try_send(()).unwrap();
+                } else {
+                    assert!(p.prefix <= WINDOW as u64);
+                }
+                Ok(())
+            },
+            &|i, parked| {
+                if i == 19 && !parked {
+                    holding.send(()).unwrap();
+                    let ok = wait
+                        .lock()
+                        .unwrap()
+                        .recv_timeout(Duration::from_secs(5))
+                        .is_ok();
+                    released_after_cancel.store(ok, Ordering::Release);
+                } else if i == 31 && parked {
+                    held.lock()
+                        .unwrap()
+                        .recv_timeout(Duration::from_secs(5))
+                        .unwrap();
+                    cancel.store(true, Ordering::Release);
+                }
+            },
+        )
+        .unwrap();
+        assert!(released_after_cancel.load(Ordering::Acquire));
+        assert_eq!(terminal.as_slice(), std::slice::from_ref(v.progress()));
+        assert_eq!(v.progress().prefix, WINDOW as u64);
+        assert!(v.progress().completed_digest.is_none());
+        assert!(!v.ready());
+    }
+
+    #[test]
     fn seven_units_do_not_imply_sixteen_participants() {
         let view = receipt(2, Audience::Limited);
         let cancel = AtomicBool::new(false);
@@ -901,7 +1338,8 @@ mod tests {
                 release.send(()).unwrap();
             }
         };
-        let verified = execute(
+        // This fault requires two outstanding requests, even on one CPU.
+        let verified = execute_grouped::<1, ACTIVE>(
             &view.sources,
             view.scope,
             (false, 16, u64::MAX),
@@ -948,7 +1386,8 @@ mod tests {
             }
         };
         let mut saved = Vec::new();
-        let verified = execute(
+        // This fault requires two outstanding requests, even on one CPU.
+        let verified = execute_grouped::<1, ACTIVE>(
             &view.sources,
             view.scope,
             (false, 16, u64::MAX),

@@ -1,0 +1,966 @@
+{
+  "schema": "orders-compare/1",
+  "evidence": {
+    "study": "waves",
+    "input": {
+      "forecast": {
+        "revision": "plan-1",
+        "preflight": "072155e71c77b06b033d2bffef8e48cbbe67a2f4522f3a9f2245824dd0c82373",
+        "sealed_at": 1,
+        "steps": [
+          {
+            "id": "dependent",
+            "scope": {
+              "change": "difference-dependent",
+              "controller": "controller",
+              "workflow": "reviewed-job",
+              "target": "target-dependent",
+              "owner": "service-owner",
+              "epoch": 7
+            },
+            "predicted": "clear",
+            "dependencies": [
+              "pilot"
+            ],
+            "actor": "workflow-actor",
+            "controller_observer": "queue-auditor",
+            "installation_observer": "state-reader",
+            "service_observer": "workload-reader",
+            "peers": [
+              {
+                "id": "dependent-a",
+                "before": "v1",
+                "candidate": "v2",
+                "recovery": "v1"
+              },
+              {
+                "id": "dependent-b",
+                "before": "v1",
+                "candidate": "v2",
+                "recovery": "v1"
+              }
+            ],
+            "subjects": [
+              {
+                "id": "entrant",
+                "original": false,
+                "candidate": true,
+                "identity": "workload-entrant",
+                "terminal": "orders",
+                "latency_ms": 50,
+                "transaction": {
+                  "operation": "dependent-entrant-lookup",
+                  "before": {
+                    "path_reference": "dependent-v1",
+                    "service": "hold"
+                  },
+                  "candidate": {
+                    "path_reference": "dependent-v2",
+                    "service": "clear"
+                  },
+                  "recovery": {
+                    "path_reference": "dependent-v1",
+                    "service": "clear"
+                  }
+                }
+              },
+              {
+                "id": "original",
+                "original": true,
+                "candidate": false,
+                "identity": "workload-original",
+                "terminal": "orders",
+                "latency_ms": 50,
+                "transaction": {
+                  "operation": "dependent-original-lookup",
+                  "before": {
+                    "path_reference": "dependent-v1",
+                    "service": "hold"
+                  },
+                  "candidate": {
+                    "path_reference": "dependent-v2",
+                    "service": "clear"
+                  },
+                  "recovery": {
+                    "path_reference": "dependent-v1",
+                    "service": "clear"
+                  }
+                }
+              },
+              {
+                "id": "retained",
+                "original": true,
+                "candidate": true,
+                "identity": "workload-retained",
+                "terminal": "orders",
+                "latency_ms": 50,
+                "transaction": {
+                  "operation": "dependent-retained-lookup",
+                  "before": {
+                    "path_reference": "dependent-v1",
+                    "service": "hold"
+                  },
+                  "candidate": {
+                    "path_reference": "dependent-v2",
+                    "service": "clear"
+                  },
+                  "recovery": {
+                    "path_reference": "dependent-v1",
+                    "service": "clear"
+                  }
+                }
+              }
+            ],
+            "deadline": 120,
+            "max_age": 100,
+            "stabilization": 5,
+            "known_incident": false
+          },
+          {
+            "id": "independent",
+            "scope": {
+              "change": "difference-independent",
+              "controller": "controller",
+              "workflow": "reviewed-job",
+              "target": "target-independent",
+              "owner": "service-owner",
+              "epoch": 7
+            },
+            "predicted": "clear",
+            "dependencies": [],
+            "actor": "workflow-actor",
+            "controller_observer": "queue-auditor",
+            "installation_observer": "state-reader",
+            "service_observer": "workload-reader",
+            "peers": [
+              {
+                "id": "independent-a",
+                "before": "v1",
+                "candidate": "v2",
+                "recovery": "v1"
+              },
+              {
+                "id": "independent-b",
+                "before": "v1",
+                "candidate": "v2",
+                "recovery": "v1"
+              }
+            ],
+            "subjects": [
+              {
+                "id": "entrant",
+                "original": false,
+                "candidate": true,
+                "identity": "workload-entrant",
+                "terminal": "orders",
+                "latency_ms": 50,
+                "transaction": {
+                  "operation": "independent-entrant-lookup",
+                  "before": {
+                    "path_reference": "independent-v1",
+                    "service": "hold"
+                  },
+                  "candidate": {
+                    "path_reference": "independent-v2",
+                    "service": "clear"
+                  },
+                  "recovery": {
+                    "path_reference": "independent-v1",
+                    "service": "clear"
+                  }
+                }
+              },
+              {
+                "id": "original",
+                "original": true,
+                "candidate": false,
+                "identity": "workload-original",
+                "terminal": "orders",
+                "latency_ms": 50,
+                "transaction": {
+                  "operation": "independent-original-lookup",
+                  "before": {
+                    "path_reference": "independent-v1",
+                    "service": "hold"
+                  },
+                  "candidate": {
+                    "path_reference": "independent-v2",
+                    "service": "clear"
+                  },
+                  "recovery": {
+                    "path_reference": "independent-v1",
+                    "service": "clear"
+                  }
+                }
+              },
+              {
+                "id": "retained",
+                "original": true,
+                "candidate": true,
+                "identity": "workload-retained",
+                "terminal": "orders",
+                "latency_ms": 50,
+                "transaction": {
+                  "operation": "independent-retained-lookup",
+                  "before": {
+                    "path_reference": "independent-v1",
+                    "service": "hold"
+                  },
+                  "candidate": {
+                    "path_reference": "independent-v2",
+                    "service": "clear"
+                  },
+                  "recovery": {
+                    "path_reference": "independent-v1",
+                    "service": "clear"
+                  }
+                }
+              }
+            ],
+            "deadline": 120,
+            "max_age": 100,
+            "stabilization": 5,
+            "known_incident": false
+          },
+          {
+            "id": "pilot",
+            "scope": {
+              "change": "difference-pilot",
+              "controller": "controller",
+              "workflow": "reviewed-job",
+              "target": "target-pilot",
+              "owner": "service-owner",
+              "epoch": 7
+            },
+            "predicted": "clear",
+            "dependencies": [],
+            "actor": "workflow-actor",
+            "controller_observer": "queue-auditor",
+            "installation_observer": "state-reader",
+            "service_observer": "workload-reader",
+            "peers": [
+              {
+                "id": "pilot-a",
+                "before": "v1",
+                "candidate": "v2",
+                "recovery": "v1"
+              },
+              {
+                "id": "pilot-b",
+                "before": "v1",
+                "candidate": "v2",
+                "recovery": "v1"
+              }
+            ],
+            "subjects": [
+              {
+                "id": "entrant",
+                "original": false,
+                "candidate": true,
+                "identity": "workload-entrant",
+                "terminal": "orders",
+                "latency_ms": 50,
+                "transaction": {
+                  "operation": "pilot-entrant-lookup",
+                  "before": {
+                    "path_reference": "pilot-v1",
+                    "service": "hold"
+                  },
+                  "candidate": {
+                    "path_reference": "pilot-v2",
+                    "service": "clear"
+                  },
+                  "recovery": {
+                    "path_reference": "pilot-v1",
+                    "service": "clear"
+                  }
+                }
+              },
+              {
+                "id": "original",
+                "original": true,
+                "candidate": false,
+                "identity": "workload-original",
+                "terminal": "orders",
+                "latency_ms": 50,
+                "transaction": {
+                  "operation": "pilot-original-lookup",
+                  "before": {
+                    "path_reference": "pilot-v1",
+                    "service": "hold"
+                  },
+                  "candidate": {
+                    "path_reference": "pilot-v2",
+                    "service": "clear"
+                  },
+                  "recovery": {
+                    "path_reference": "pilot-v1",
+                    "service": "clear"
+                  }
+                }
+              },
+              {
+                "id": "retained",
+                "original": true,
+                "candidate": true,
+                "identity": "workload-retained",
+                "terminal": "orders",
+                "latency_ms": 50,
+                "transaction": {
+                  "operation": "pilot-retained-lookup",
+                  "before": {
+                    "path_reference": "pilot-v1",
+                    "service": "hold"
+                  },
+                  "candidate": {
+                    "path_reference": "pilot-v2",
+                    "service": "clear"
+                  },
+                  "recovery": {
+                    "path_reference": "pilot-v1",
+                    "service": "clear"
+                  }
+                }
+              }
+            ],
+            "deadline": 120,
+            "max_age": 100,
+            "stabilization": 5,
+            "known_incident": false
+          }
+        ]
+      },
+      "sealed": "fe9b1e4d23f964456250e184aaed4071dbd9b25168d1b6953d14f80088e8f8ce",
+      "as_of": 90,
+      "receipts": [
+        {
+          "id": "branch-331",
+          "step": "dependent",
+          "scope": {
+            "change": "difference-dependent",
+            "controller": "controller",
+            "workflow": "reviewed-job",
+            "target": "target-dependent",
+            "owner": "service-owner",
+            "epoch": 7
+          },
+          "actor": "workflow-actor",
+          "operation": "op-dependent-install",
+          "parent": null,
+          "attempt": 1,
+          "action": "install",
+          "issued_at": 61,
+          "at": 62,
+          "outcome": "completed",
+          "evidence": "scan-branch-331"
+        },
+        {
+          "id": "independent-install",
+          "step": "independent",
+          "scope": {
+            "change": "difference-independent",
+            "controller": "controller",
+            "workflow": "reviewed-job",
+            "target": "target-independent",
+            "owner": "service-owner",
+            "epoch": 7
+          },
+          "actor": "workflow-actor",
+          "operation": "op-independent-install",
+          "parent": null,
+          "attempt": 1,
+          "action": "install",
+          "issued_at": 13,
+          "at": 14,
+          "outcome": "completed",
+          "evidence": "independent-install-evidence"
+        },
+        {
+          "id": "case-7-pilot-install",
+          "step": "pilot",
+          "scope": {
+            "change": "difference-pilot",
+            "controller": "controller",
+            "workflow": "reviewed-job",
+            "target": "target-pilot",
+            "owner": "service-owner",
+            "epoch": 7
+          },
+          "actor": "workflow-actor",
+          "operation": "op-pilot-install",
+          "parent": null,
+          "attempt": 1,
+          "action": "install",
+          "issued_at": 11,
+          "at": 12,
+          "outcome": "completed",
+          "evidence": "log-7-pilot-install-evidence"
+        },
+        {
+          "id": "branch-331",
+          "step": "dependent",
+          "scope": {
+            "change": "difference-dependent",
+            "controller": "controller",
+            "workflow": "reviewed-job",
+            "target": "target-dependent",
+            "owner": "service-owner",
+            "epoch": 7
+          },
+          "actor": "workflow-actor",
+          "operation": "op-dependent-install",
+          "parent": null,
+          "attempt": 1,
+          "action": "install",
+          "issued_at": 61,
+          "at": 62,
+          "outcome": "completed",
+          "evidence": "scan-branch-331"
+        }
+      ],
+      "checkpoints": [
+        {
+          "id": "pilot-before",
+          "step": "pilot",
+          "scope": {
+            "change": "difference-pilot",
+            "controller": "controller",
+            "workflow": "reviewed-job",
+            "target": "target-pilot",
+            "owner": "service-owner",
+            "epoch": 7
+          },
+          "phase": "before",
+          "operation": null,
+          "sample": {
+            "from": 10,
+            "through": 10,
+            "installation_observer": "state-reader",
+            "service_observer": "workload-reader",
+            "installations": [
+              {
+                "peer": "pilot-a",
+                "revision": "v1"
+              },
+              {
+                "peer": "pilot-b",
+                "revision": "v1"
+              }
+            ],
+            "checks": [
+              {
+                "subject": "entrant",
+                "identity": "workload-entrant",
+                "terminal": "orders",
+                "path": "clear",
+                "service": "clear",
+                "isolation": "clear",
+                "latency_ms": 20,
+                "transaction": "pilot-entrant-lookup",
+                "path_reference": "pilot-v1"
+              },
+              {
+                "subject": "original",
+                "identity": "workload-original",
+                "terminal": "orders",
+                "path": "clear",
+                "service": "clear",
+                "isolation": "clear",
+                "latency_ms": 20,
+                "transaction": "pilot-original-lookup",
+                "path_reference": "pilot-v1"
+              },
+              {
+                "subject": "retained",
+                "identity": "workload-retained",
+                "terminal": "orders",
+                "path": "clear",
+                "service": "clear",
+                "isolation": "clear",
+                "latency_ms": 20,
+                "transaction": "pilot-retained-lookup",
+                "path_reference": "pilot-v1"
+              }
+            ],
+            "sessions": {
+              "drain": "clear",
+              "new_session_policy": "clear",
+              "continuing": "clear",
+              "replication": "clear",
+              "removal": "clear"
+            }
+          },
+          "acceptance": null
+        },
+        {
+          "id": "independent-before",
+          "step": "independent",
+          "scope": {
+            "change": "difference-independent",
+            "controller": "controller",
+            "workflow": "reviewed-job",
+            "target": "target-independent",
+            "owner": "service-owner",
+            "epoch": 7
+          },
+          "phase": "before",
+          "operation": null,
+          "sample": {
+            "from": 12,
+            "through": 12,
+            "installation_observer": "state-reader",
+            "service_observer": "workload-reader",
+            "installations": [
+              {
+                "peer": "independent-a",
+                "revision": "v1"
+              },
+              {
+                "peer": "independent-b",
+                "revision": "v1"
+              }
+            ],
+            "checks": [
+              {
+                "subject": "entrant",
+                "identity": "workload-entrant",
+                "terminal": "orders",
+                "path": "clear",
+                "service": "clear",
+                "isolation": "clear",
+                "latency_ms": 20,
+                "transaction": "independent-entrant-lookup",
+                "path_reference": "independent-v1"
+              },
+              {
+                "subject": "original",
+                "identity": "workload-original",
+                "terminal": "orders",
+                "path": "clear",
+                "service": "clear",
+                "isolation": "clear",
+                "latency_ms": 20,
+                "transaction": "independent-original-lookup",
+                "path_reference": "independent-v1"
+              },
+              {
+                "subject": "retained",
+                "identity": "workload-retained",
+                "terminal": "orders",
+                "path": "clear",
+                "service": "clear",
+                "isolation": "clear",
+                "latency_ms": 20,
+                "transaction": "independent-retained-lookup",
+                "path_reference": "independent-v1"
+              }
+            ],
+            "sessions": {
+              "drain": "clear",
+              "new_session_policy": "clear",
+              "continuing": "clear",
+              "replication": "clear",
+              "removal": "clear"
+            }
+          },
+          "acceptance": null
+        },
+        {
+          "id": "pilot-after",
+          "step": "pilot",
+          "scope": {
+            "change": "difference-pilot",
+            "controller": "controller",
+            "workflow": "reviewed-job",
+            "target": "target-pilot",
+            "owner": "service-owner",
+            "epoch": 7
+          },
+          "phase": "candidate",
+          "operation": "op-pilot-install",
+          "sample": {
+            "from": 14,
+            "through": 19,
+            "installation_observer": "state-reader",
+            "service_observer": "workload-reader",
+            "installations": [
+              {
+                "peer": "pilot-a",
+                "revision": "v2"
+              },
+              {
+                "peer": "pilot-b",
+                "revision": "v2"
+              }
+            ],
+            "checks": [
+              {
+                "subject": "entrant",
+                "identity": "workload-entrant",
+                "terminal": "orders",
+                "path": "clear",
+                "service": "clear",
+                "isolation": "clear",
+                "latency_ms": 20,
+                "transaction": "pilot-entrant-lookup",
+                "path_reference": "pilot-v2"
+              },
+              {
+                "subject": "original",
+                "identity": "workload-original",
+                "terminal": "orders",
+                "path": "clear",
+                "service": "clear",
+                "isolation": "clear",
+                "latency_ms": 20,
+                "transaction": "pilot-original-lookup",
+                "path_reference": "pilot-v2"
+              },
+              {
+                "subject": "retained",
+                "identity": "workload-retained",
+                "terminal": "orders",
+                "path": "clear",
+                "service": "clear",
+                "isolation": "clear",
+                "latency_ms": 20,
+                "transaction": "pilot-retained-lookup",
+                "path_reference": "pilot-v2"
+              }
+            ],
+            "sessions": {
+              "drain": "clear",
+              "new_session_policy": "clear",
+              "continuing": "clear",
+              "replication": "clear",
+              "removal": "clear"
+            }
+          },
+          "acceptance": {
+            "owner": "service-owner",
+            "at": 20,
+            "result": "fcae5b15fa07d28a0e20e0e5cd6806f31207a92885af7a41529bb911823ee941",
+            "verdict": "clear"
+          }
+        },
+        {
+          "id": "independent-after",
+          "step": "independent",
+          "scope": {
+            "change": "difference-independent",
+            "controller": "controller",
+            "workflow": "reviewed-job",
+            "target": "target-independent",
+            "owner": "service-owner",
+            "epoch": 7
+          },
+          "phase": "candidate",
+          "operation": "op-independent-install",
+          "sample": {
+            "from": 16,
+            "through": 21,
+            "installation_observer": "state-reader",
+            "service_observer": "workload-reader",
+            "installations": [
+              {
+                "peer": "independent-a",
+                "revision": "v2"
+              },
+              {
+                "peer": "independent-b",
+                "revision": "v2"
+              }
+            ],
+            "checks": [
+              {
+                "subject": "entrant",
+                "identity": "workload-entrant",
+                "terminal": "orders",
+                "path": "clear",
+                "service": "clear",
+                "isolation": "clear",
+                "latency_ms": 20,
+                "transaction": "independent-entrant-lookup",
+                "path_reference": "independent-v2"
+              },
+              {
+                "subject": "original",
+                "identity": "workload-original",
+                "terminal": "orders",
+                "path": "clear",
+                "service": "clear",
+                "isolation": "clear",
+                "latency_ms": 20,
+                "transaction": "independent-original-lookup",
+                "path_reference": "independent-v2"
+              },
+              {
+                "subject": "retained",
+                "identity": "workload-retained",
+                "terminal": "orders",
+                "path": "clear",
+                "service": "clear",
+                "isolation": "clear",
+                "latency_ms": 20,
+                "transaction": "independent-retained-lookup",
+                "path_reference": "independent-v2"
+              }
+            ],
+            "sessions": {
+              "drain": "clear",
+              "new_session_policy": "clear",
+              "continuing": "clear",
+              "replication": "clear",
+              "removal": "clear"
+            }
+          },
+          "acceptance": {
+            "owner": "service-owner",
+            "at": 22,
+            "result": "cd0c419d618e66be42029e40746fd00c860579a9dcb1e9beeec01236a334b0ec",
+            "verdict": "clear"
+          }
+        },
+        {
+          "id": "dependent-before",
+          "step": "dependent",
+          "scope": {
+            "change": "difference-dependent",
+            "controller": "controller",
+            "workflow": "reviewed-job",
+            "target": "target-dependent",
+            "owner": "service-owner",
+            "epoch": 7
+          },
+          "phase": "before",
+          "operation": null,
+          "sample": {
+            "from": 60,
+            "through": 60,
+            "installation_observer": "state-reader",
+            "service_observer": "workload-reader",
+            "installations": [
+              {
+                "peer": "dependent-a",
+                "revision": "v1"
+              },
+              {
+                "peer": "dependent-b",
+                "revision": "v1"
+              }
+            ],
+            "checks": [
+              {
+                "subject": "entrant",
+                "identity": "workload-entrant",
+                "terminal": "orders",
+                "path": "clear",
+                "service": "clear",
+                "isolation": "clear",
+                "latency_ms": 20,
+                "transaction": "dependent-entrant-lookup",
+                "path_reference": "dependent-v1"
+              },
+              {
+                "subject": "original",
+                "identity": "workload-original",
+                "terminal": "orders",
+                "path": "clear",
+                "service": "clear",
+                "isolation": "clear",
+                "latency_ms": 20,
+                "transaction": "dependent-original-lookup",
+                "path_reference": "dependent-v1"
+              },
+              {
+                "subject": "retained",
+                "identity": "workload-retained",
+                "terminal": "orders",
+                "path": "clear",
+                "service": "clear",
+                "isolation": "clear",
+                "latency_ms": 20,
+                "transaction": "dependent-retained-lookup",
+                "path_reference": "dependent-v1"
+              }
+            ],
+            "sessions": {
+              "drain": "clear",
+              "new_session_policy": "clear",
+              "continuing": "clear",
+              "replication": "clear",
+              "removal": "clear"
+            }
+          },
+          "acceptance": null
+        },
+        {
+          "id": "dependent-after",
+          "step": "dependent",
+          "scope": {
+            "change": "difference-dependent",
+            "controller": "controller",
+            "workflow": "reviewed-job",
+            "target": "target-dependent",
+            "owner": "service-owner",
+            "epoch": 7
+          },
+          "phase": "candidate",
+          "operation": "op-dependent-install",
+          "sample": {
+            "from": 64,
+            "through": 69,
+            "installation_observer": "state-reader",
+            "service_observer": "workload-reader",
+            "installations": [
+              {
+                "peer": "dependent-a",
+                "revision": "v2"
+              },
+              {
+                "peer": "dependent-b",
+                "revision": "v2"
+              }
+            ],
+            "checks": [
+              {
+                "subject": "entrant",
+                "identity": "workload-entrant",
+                "terminal": "orders",
+                "path": "clear",
+                "service": "clear",
+                "isolation": "clear",
+                "latency_ms": 20,
+                "transaction": "dependent-entrant-lookup",
+                "path_reference": "dependent-v2"
+              },
+              {
+                "subject": "original",
+                "identity": "workload-original",
+                "terminal": "orders",
+                "path": "clear",
+                "service": "clear",
+                "isolation": "clear",
+                "latency_ms": 20,
+                "transaction": "dependent-original-lookup",
+                "path_reference": "dependent-v2"
+              },
+              {
+                "subject": "retained",
+                "identity": "workload-retained",
+                "terminal": "orders",
+                "path": "clear",
+                "service": "clear",
+                "isolation": "clear",
+                "latency_ms": 20,
+                "transaction": "dependent-retained-lookup",
+                "path_reference": "dependent-v2"
+              }
+            ],
+            "sessions": {
+              "drain": "clear",
+              "new_session_policy": "clear",
+              "continuing": "clear",
+              "replication": "clear",
+              "removal": "clear"
+            }
+          },
+          "acceptance": {
+            "owner": "service-owner",
+            "at": 70,
+            "result": "9f98ca3577accc79d55de135ca2fc4fe57cfc48469a0d3226d72f1f4ab3adac9",
+            "verdict": "clear"
+          }
+        }
+      ],
+      "histories": [
+        {
+          "id": "pilot-history",
+          "step": "pilot",
+          "scope": {
+            "change": "difference-pilot",
+            "controller": "controller",
+            "workflow": "reviewed-job",
+            "target": "target-pilot",
+            "owner": "service-owner",
+            "epoch": 7
+          },
+          "observer": "queue-auditor",
+          "at": 13,
+          "complete": true,
+          "operations": [
+            {
+              "id": "op-pilot-install",
+              "terminal": "clear",
+              "children_settled": "clear"
+            }
+          ]
+        },
+        {
+          "id": "independent-history",
+          "step": "independent",
+          "scope": {
+            "change": "difference-independent",
+            "controller": "controller",
+            "workflow": "reviewed-job",
+            "target": "target-independent",
+            "owner": "service-owner",
+            "epoch": 7
+          },
+          "observer": "queue-auditor",
+          "at": 15,
+          "complete": true,
+          "operations": [
+            {
+              "id": "op-independent-install",
+              "terminal": "clear",
+              "children_settled": "clear"
+            }
+          ]
+        },
+        {
+          "id": "dependent-history",
+          "step": "dependent",
+          "scope": {
+            "change": "difference-dependent",
+            "controller": "controller",
+            "workflow": "reviewed-job",
+            "target": "target-dependent",
+            "owner": "service-owner",
+            "epoch": 7
+          },
+          "observer": "queue-auditor",
+          "at": 63,
+          "complete": true,
+          "operations": [
+            {
+              "id": "op-dependent-install",
+              "terminal": "clear",
+              "children_settled": "clear"
+            }
+          ]
+        }
+      ],
+      "barriers": []
+    }
+  },
+  "access": {
+    "case_id": "blind-c-c07",
+    "map": "synthetic-c07",
+    "access_version": 1,
+    "audience": "customer-demo",
+    "grant_from": 1,
+    "grant_until": 1000,
+    "active": true,
+    "allow_full": true,
+    "allow_limited": false,
+    "allow_export": true,
+    "allow_reexport": false,
+    "fields": [
+      "occupancy",
+      "interval",
+      "count",
+      "role"
+    ]
+  }
+}

@@ -206,6 +206,21 @@ pub(crate) fn safe_file_location(path: &Path) -> Result<(Dir, String)> {
     let dir = Dir::open(p.parent().context("missing parent")?)?;
     Ok((dir, name.to_owned()))
 }
+/// Canonicalize the validated parent of a proposed fresh output. The leaf
+/// does not exist yet. Relative and absolute spellings must use one slot.
+pub fn planned_output_key(path: &Path) -> Result<String> {
+    let (dir, name) = safe_file_location(path)?;
+    let full = dir.path.canonicalize()?.join(name);
+    let key = full.to_str().context("output path is not text")?;
+    #[cfg(windows)]
+    {
+        Ok(key.to_lowercase())
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(key.to_owned())
+    }
+}
 pub(crate) fn read_pinned(file: &File, limit: usize) -> Result<Vec<u8>> {
     let before = file.metadata()?;
     ensure!(before.len() <= limit as u64, "input exceeds byte limit");

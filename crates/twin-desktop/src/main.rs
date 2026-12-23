@@ -23,9 +23,12 @@ use twin_runtime::{
 };
 #[cfg(feature = "capture")]
 mod capture;
+mod compare;
 mod explain;
+mod menus;
 mod paint;
 mod plain;
+mod tools;
 mod verified;
 #[cfg(feature = "capture")]
 use capture::Capture;
@@ -80,37 +83,71 @@ impl ActiveRecord {
             && entry.identity == self.identity
     }
 }
+/// The unfiltered ledger is already indexed by physical line, including
+/// rejected rows. Only a search needs an explicit list of ordinals.
+enum RowIndex {
+    All(usize),
+    Filtered(Vec<u32>),
+}
+
+impl RowIndex {
+    fn len(&self) -> usize {
+        match self {
+            Self::All(len) => *len,
+            Self::Filtered(rows) => rows.len(),
+        }
+    }
+
+    fn contains(&self, ordinal: u32) -> bool {
+        match self {
+            Self::All(len) => ordinal != 0 && ordinal as usize <= *len,
+            Self::Filtered(rows) => rows.binary_search(&ordinal).is_ok(),
+        }
+    }
+
+    fn ordinal(&self, index: usize) -> u32 {
+        match self {
+            Self::All(_) => index as u32 + 1,
+            Self::Filtered(rows) => rows[index],
+        }
+    }
+}
+
 /// Keep row ordinals tied to the applied root, so scrolling doesn't rescan every source line.
 struct Matches {
     root: String,
     role: Role,
     query: String,
-    indices: Vec<u32>,
+    indices: RowIndex,
 }
 impl Matches {
     fn collect(d: &Draft, role: Role, query: &str) -> Self {
         let sheet = &d.view().sources[&role];
+        let mut matches = Self {
+            root: d.view().identity.clone(),
+            role,
+            query: query.into(),
+            indices: RowIndex::All(sheet.lines.len()),
+        };
+        if query.is_empty() {
+            return matches;
+        }
         let data = &d.files()[&role];
         let id_prefix = format!("{role}-");
         let mut indices = Vec::new();
         for (i, l) in sheet.lines.iter().enumerate() {
             let n = i as u32 + 1;
             let bytes = &data[l.line.start as usize..l.line.end as usize];
-            if query.is_empty()
-                || bytes
-                    .windows(query.len())
-                    .any(|part| part.eq_ignore_ascii_case(query.as_bytes()))
+            if bytes
+                .windows(query.len())
+                .any(|part| part.eq_ignore_ascii_case(query.as_bytes()))
                 || format!("{id_prefix}{n}").contains(query)
             {
                 indices.push(n)
             }
         }
-        Self {
-            root: d.view().identity.clone(),
-            role,
-            query: query.into(),
-            indices,
-        }
+        matches.indices = RowIndex::Filtered(indices);
+        matches
     }
 }
 struct Work {
@@ -151,17 +188,15 @@ fn perform(task: Job, stop: &AtomicBool) -> Result<Return, String> {
                     d.view().sources.values().any(|s| s.unbound.is_none()),
                     "No recognized source. Check headers or use operator mode to inspect changed files."
                 );
-                Return::View(
-                    d,
-                    match mode {
-                        Mode::Files => "File statements",
-                        Mode::Card(exercise::F25) => "Training · F25",
-                        Mode::Card(_) => "Training · X01",
-                        Mode::MatchedOnly => "Matched only",
+                let title = match mode {
+                    Mode::Files => "File statements".to_owned(),
+                    Mode::Card(n) if d.view().public_case == Some(n) => {
+                        format!("Training · X{n:02}")
                     }
-                    .into(),
-                    None,
-                )
+                    Mode::Card(n) => format!("X{n:02} comparison · changed input"),
+                    Mode::MatchedOnly => "Matched only".to_owned(),
+                };
+                Return::View(d, title, None)
             }
             Job::Saved(db, id, aud, expected) => {
                 let cat = Catalog::open(&db, aud, false)?;
@@ -283,9 +318,42 @@ const CASES: &[(u16, &str)] = &[
     (26, "Boundary at 10:00"),
     (2501, "25 MiB event exercise"),
 ];
+/// Bound bursts without repeatedly polling the graphics driver on a single CPU.
+/// This never initiates a repaint. One egui frame can contain multiple passes.
+#[derive(Default)]
+struct FrameCadence {
+    started: Option<(u64, std::time::Instant)>,
+}
+impl FrameCadence {
+    const PERIOD: Duration = Duration::from_nanos(16_666_667);
+
+    fn remaining(&self, frame: u64, now: std::time::Instant) -> Option<Duration> {
+        match self.started {
+            Some((id, _)) if id == frame => None,
+            Some((_, at)) => Some(Self::PERIOD.saturating_sub(now.saturating_duration_since(at))),
+            None => Some(Duration::ZERO),
+        }
+    }
+
+    fn begin(&mut self, frame: u64) {
+        let Some(left) = self.remaining(frame, std::time::Instant::now()) else {
+            return;
+        };
+        if !left.is_zero() {
+            std::thread::sleep(left);
+        }
+        self.started = Some((frame, std::time::Instant::now()));
+    }
+}
+
+fn use_frame_cadence(single: bool, force_vsync: bool) -> bool {
+    single && !force_vsync
+}
 struct App {
+    cadence: Option<FrameCadence>,
     viewer: verified::Viewer,
     desk: explain::Desk,
+    comparison: compare::Workspace,
     plain: Option<plain::Plain>,
     page: Page,
     applied: Option<Draft>,
@@ -318,12 +386,14 @@ struct App {
     capture: Capture,
 }
 impl App {
-    fn start(cc: &eframe::CreationContext<'_>) -> Self {
+    fn start(cc: &eframe::CreationContext<'_>, paced: bool) -> Self {
         configure(&cc.egui_ctx);
         let limited = std::env::args_os().skip(1).any(|a| a == "--reader2");
         let mut a = Self {
+            cadence: paced.then(FrameCadence::default),
             viewer: verified::Viewer::new(limited),
             desk: explain::Desk::new(),
+            comparison: compare::Workspace::new(),
             plain: None,
             page: Page::Inspect,
             applied: None,
@@ -392,6 +462,11 @@ impl App {
                 return a;
             }
             if name == "field" {
+                assert_eq!(
+                    a.capture.case,
+                    Some(exercise::F25),
+                    "field capture requires case 2501"
+                );
                 let path =
                     PathBuf::from(r"C:\NetworkTwin\Private\S1\R2\review\f25-expected\corpus");
                 a.queue(Job::Folder(path, Mode::Card(exercise::F25)), &cc.egui_ctx);
@@ -414,7 +489,19 @@ impl App {
             a.queue(Job::Example(a.example), &cc.egui_ctx);
             return a;
         }
-        a.desk.enter(&cc.egui_ctx);
+        if std::env::args_os().skip(1).any(|a| a == "--explain")
+            || (cfg!(feature = "capture") && std::env::var_os("S2_VIEW").is_some())
+        {
+            a.desk.enter(&cc.egui_ctx);
+        } else {
+            if std::env::args_os().skip(1).any(|a| a == "--tools")
+                || (cfg!(feature = "capture") && std::env::var_os("S3_TOOL_VIEW").is_some())
+            {
+                a.comparison.open_tools(&cc.egui_ctx);
+            } else {
+                a.comparison.enter(&cc.egui_ctx);
+            }
+        }
         a
     }
     fn queue(&mut self, task: Job, ctx: &Context) {
@@ -786,13 +873,7 @@ fn describe(f: &Field) -> String {
         })
         .into()
     } else {
-        let mut s = f
-            .values
-            .iter()
-            .take(4)
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(", ");
+        let mut s = f.values[..f.values.len().min(4)].join(", ");
         if f.values.len() > 4 {
             s.push_str(&format!("  +{}", f.values.len() - 4))
         }
@@ -850,16 +931,66 @@ fn join_label(key: u8) -> &'static str {
         _ => "identity disputed",
     }
 }
+fn diagnostics_at(items: &[Diagnostic], ordinal: u32) -> impl Iterator<Item = &Diagnostic> {
+    let start = items.partition_point(|d| d.ordinal < ordinal);
+    items[start..]
+        .iter()
+        .take_while(move |d| d.ordinal == ordinal)
+}
+
 fn event_conflict(v: &Inspection, role: Role, n: u32) -> Option<&'static str> {
     if role != Role::O1 {
         return None;
     }
-    let i = v.join_diagnostics.partition_point(|d| d.ordinal < n);
-    v.join_diagnostics
-        .get(i)
-        .filter(|d| d.ordinal == n)
+    diagnostics_at(&v.join_diagnostics, n)
+        .next()
         .map(|d| join_label(d.key))
 }
+/// All references remain available in the source ledger. The drawer only
+/// needs the first twelve applicable ones, an overflow flag and a digest
+/// for each applicable role, including those beyond the first twelve.
+struct References<'a> {
+    witnesses: &'a [String],
+    detail: Option<&'a reason::Detail>,
+}
+
+// A member's source IDs are in physical ordinal order within each role.
+// Decimal ordinals are unpadded. Compare width first so 9 precedes 10.
+// The field itself is still traversed in its canonical lexical order.
+fn physical_reference(rows: &[String], id: &str) -> bool {
+    rows.binary_search_by(|candidate| {
+        candidate
+            .len()
+            .cmp(&id.len())
+            .then_with(|| candidate.as_str().cmp(id))
+    })
+    .is_ok()
+}
+
+impl<'a> References<'a> {
+    fn includes(&self, witness: &str) -> bool {
+        self.detail.is_none_or(|m| match witness.split_once('-') {
+            None => true,
+            Some(("l1", _)) => physical_reference(&m.from, witness),
+            Some(("w1", _)) => physical_reference(&m.mappings, witness),
+            _ => false,
+        })
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &'a String> + '_ {
+        self.witnesses.iter().filter(|w| self.includes(w))
+    }
+
+    fn has_role(&self, role: Role) -> bool {
+        // reason::field sorts canonical "role" and "role-ordinal" IDs.
+        let start = self.witnesses.partition_point(|w| w.as_str() < role.id());
+        self.witnesses[start..]
+            .iter()
+            .take_while(|w| w.split('-').next() == Some(role.id()))
+            .any(|w| self.includes(w))
+    }
+}
+
 fn brief(r: &Row) -> String {
     match &r.fact {
         Fact::Owner { owner } => owner.clone(),
@@ -905,6 +1036,13 @@ impl App {
         }
         ui.add_space(20.);
         if ui
+            .add_enabled_ui(self.work.is_none(), |ui| nav(ui, "S3   Compare", false))
+            .inner
+            .clicked()
+        {
+            self.comparison.enter(ui.ctx());
+        }
+        if ui
             .add_enabled_ui(self.work.is_none(), |ui| nav(ui, "S2   Explain", false))
             .inner
             .clicked()
@@ -914,26 +1052,27 @@ impl App {
         ui.add_space(10.);
         ui.label(caption("PUBLIC EXERCISES").color(LIGHT));
         ui.add_enabled_ui(self.work.as_ref().is_none_or(|w| w.cancellable), |ui| {
-            let before = self.example;
-            ComboBox::from_id_salt("scenario")
-                .width(ui.available_width())
-                .selected_text(headline(
+            if let Some(i) = menus::choose(
+                ui,
+                "scenario",
+                ui.available_width(),
+                headline(
                     if self.example == 0 {
                         "Local selection".to_string()
                     } else {
                         format!("Orders · X{:02}", self.example)
                     },
                     13.,
-                ))
-                .show_ui(ui, |ui| {
-                    for (n, label) in CASES {
-                        ui.selectable_value(&mut self.example, *n, format!("X{n:02}    {label}"));
-                    }
-                });
-            if self.example != before {
-                let target = self.example;
-                self.example = before;
-                self.queue(Job::Example(target), ui.ctx());
+                ),
+                CASES.len(),
+                CASES.iter().position(|(n, _)| *n == self.example),
+                |i| {
+                    let (n, label) = CASES[i];
+                    format!("X{n:02}    {label}")
+                },
+            ) && (CASES[i].0 != self.example || self.work.is_some())
+            {
+                self.queue(Job::Example(CASES[i].0), ui.ctx());
             }
         });
         if let Some((_, desc)) = CASES.iter().find(|(n, _)| self.example == *n) {
@@ -962,11 +1101,8 @@ impl App {
                 });
         }
         ui.add_space(12.);
-        ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-            ui.add_space(5.);
-            ui.label(small("S1  ·  Local R2").color(LIGHT));
-            ui.label(headline("Offline workspace", 13.).color(MINT));
-        });
+        ui.label(headline("Offline workspace", 13.).color(MINT));
+        ui.label(small("S1  ·  Local R2").color(LIGHT));
     }
     fn header(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
@@ -1132,7 +1268,9 @@ impl App {
             State::Exact if v.members.is_empty() => "Confirmed empty pool".into(),
             State::Exact if v.members.len() == 1 => "1 configured member".into(),
             State::Exact => format!("{} configured members", v.members.len()),
+            _ if f.file_only && v.members.len() == 1 => "1 distinct entry in file".into(),
             _ if f.file_only => format!("{} distinct entries in file", v.members.len()),
+            _ if v.members.len() == 1 => "At least 1 member".into(),
             _ => format!("At least {} members", v.members.len()),
         };
         card().show(ui, |ui| {
@@ -1337,16 +1475,15 @@ impl App {
         ui.label(caption("SOURCE REFERENCES"));
         let selected = self.focus;
         let mut pick = None;
-        let refs: Vec<_> = f
-            .witnesses
-            .iter()
-            .filter(|w| {
-                detail.is_none_or(|m| {
-                    !w.contains('-') || m.from.contains(w) || m.mappings.contains(w)
-                })
-            })
-            .collect();
-        for &w in refs.iter().take(12) {
+        let refs = References {
+            witnesses: &f.witnesses,
+            detail,
+        };
+        let mut preview = refs.iter().peekable();
+        if preview.peek().is_none() {
+            ui.label(small("No admissible reference for this field."));
+        }
+        for w in preview.by_ref().take(12) {
             let (r, n) = w.split_once('-').unwrap_or((w.as_str(), "0"));
             let Some(role) = Role::ALL.into_iter().find(|a| a.id() == r) else {
                 continue;
@@ -1377,10 +1514,7 @@ impl App {
                 }
             }
         }
-        if refs.is_empty() {
-            ui.label(small("No admissible reference for this field."));
-        }
-        if refs.len() > 12 {
+        if preview.next().is_some() {
             ui.label(small("More references in Source ledger."));
         }
         if let Some((role, n)) = pick {
@@ -1394,7 +1528,7 @@ impl App {
         }
         let mut shown = false;
         for &role in v.scope.roles() {
-            if !refs.iter().any(|w| w.split('-').next() == Some(role.id())) {
+            if !refs.has_role(role) {
                 continue;
             }
             if let Some(h) = v.sources.get(&role) {
@@ -1505,18 +1639,19 @@ impl App {
             let matches = &self.matches.as_ref().expect("initialized matches").indices;
             if let Some((r, id)) = self.focus
                 && r == self.role
-                && matches.binary_search(&id).is_err()
+                && !matches.contains(id)
             {
                 ui.label(small("Selected row is outside the current filter.").color(AMBER));
             }
-            if matches.is_empty() {
+            if matches.len() == 0 {
                 ui.label(small("No matching lines."));
             }
             ScrollArea::vertical()
                 .id_salt(("rows", self.role))
                 .max_height(255.)
                 .show_rows(ui, 29., matches.len(), |ui, range| {
-                    for &n in &matches[range] {
+                    for index in range {
+                        let n = matches.ordinal(index);
                         ui.horizontal(|ui| {
                             let row = record_at(sheet, n);
                             if tab(
@@ -1535,9 +1670,7 @@ impl App {
                             if let Some(reason) = event_conflict(v, self.role, n) {
                                 ui.label(small(format!("Conflict · {reason}")).color(RED));
                             }
-                            let diags = &sheet.diagnostics;
-                            let first = diags.partition_point(|x| x.ordinal < n);
-                            if let Some(diag) = diags.get(first).filter(|x| x.ordinal == n) {
+                            if let Some(diag) = diagnostics_at(&sheet.diagnostics, n).next() {
                                 ui.label(small(&diag.reason).color(AMBER));
                             }
                         });
@@ -1594,12 +1727,12 @@ impl App {
         if let Some(row) = record_at(sh, n) {
             ui.label(small(time_label(row.time)));
         }
-        for x in sh
-            .diagnostics
-            .iter()
-            .chain(d.view().join_diagnostics.iter().filter(|_| r == Role::O1))
-            .filter(|diag| diag.ordinal == n)
-        {
+        let joins = if r == Role::O1 {
+            d.view().join_diagnostics.as_slice()
+        } else {
+            &[]
+        };
+        for x in diagnostics_at(&sh.diagnostics, n).chain(diagnostics_at(joins, n)) {
             ui.label(headline(format!("{} · field {}", x.reason, x.key), 13.).color(AMBER));
         }
         let data = &d.files()[&r];
@@ -1734,13 +1867,56 @@ impl App {
   });
     }
 }
+/// A job completion already wakes the UI immediately. The existing 100 ms
+/// pending-work timer supplies animation ticks without spinning up a full
+/// frame for every refresh while the CPU is needed for verification.
+fn pending_indicator(ui: &mut Ui) {
+    let size = ui.spacing().interact_size.y.min(18.0);
+    let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
+    if ui.is_rect_visible(rect) {
+        let angle = ui.input(|i| (i.time * std::f64::consts::TAU) as f32);
+        let radius = (size * 0.5 - 2.).max(0.);
+        ui.painter()
+            .circle_stroke(rect.center(), radius, Stroke::new(1.5_f32, ICE));
+        ui.painter()
+            .circle_filled(rect.center() + Vec2::angled(angle) * radius, 2., BRAND);
+    }
+}
+
 impl eframe::App for App {
+    // Glow clears the whole window before drawing its panels. Use that
+    // pass for the opaque workspace background, including while loading.
+    fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
+        PAPER.to_normalized_gamma_f32()
+    }
+
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        if let Some(cadence) = &mut self.cadence {
+            cadence.begin(ctx.cumulative_frame_nr());
+        }
         #[cfg(feature = "capture")]
         self.during_load();
         self.poll(ctx);
+        #[cfg(feature = "capture")]
+        self.verify_capture_route();
+        if self.comparison.active {
+            match self.comparison.show(ctx) {
+                compare::Route::Stay => {}
+                compare::Route::Explain => self.desk.enter(ctx),
+                compare::Route::Evidence => {
+                    if self.applied.is_none() && self.work.is_none() {
+                        self.queue(Job::Example(self.example), ctx);
+                    }
+                }
+            }
+            return;
+        }
         if self.desk.visible() {
             self.desk.show(ctx);
+            if self.desk.take_compare() {
+                self.comparison.enter(ctx);
+                return;
+            }
             if !self.desk.visible() && self.applied.is_none() && self.work.is_none() {
                 self.queue(Job::Example(self.example), ctx);
             }
@@ -1784,6 +1960,8 @@ impl eframe::App for App {
             ctx.request_repaint_after(Duration::from_millis(100))
         }
         #[cfg(feature = "capture")]
+        self.verify_capture_route();
+        #[cfg(feature = "capture")]
         if self.work.is_none()
             && let Some(task) = self.capture_step(ctx)
         {
@@ -1794,7 +1972,12 @@ impl eframe::App for App {
             .resizable(false)
             .exact_width(202.)
             .frame(Frame::new().fill(NAVY).inner_margin(16))
-            .show(ctx, |ui| self.rail(ui));
+            .show(ctx, |ui| {
+                ScrollArea::vertical()
+                    .id_salt("s1-scroll-nav")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| self.rail(ui));
+            });
         TopBottomPanel::top("tools")
             .frame(
                 Frame::new()
@@ -1816,15 +1999,11 @@ impl eframe::App for App {
                 });
         }
         CentralPanel::default()
-            .frame(
-                Frame::new()
-                    .fill(PAPER)
-                    .inner_margin(Margin::symmetric(22, 19)),
-            )
+            .frame(Frame::new().inner_margin(Margin::symmetric(22, 19)))
             .show(ctx, |ui| {
                 if let Some(w) = &self.work {
                     ui.horizontal_wrapped(|ui| {
-                        ui.spinner();
+                        pending_indicator(ui);
                         ui.label(headline(w.label, 14.));
                         if let Some(name) = &w.target {
                             ui.label(small(format!("Pending · {name}")));
@@ -1926,16 +2105,9 @@ impl eframe::App for App {
                 }
             });
         #[cfg(feature = "capture")]
-        if let Some(label) = &self.capture.visible {
-            egui::Window::new("Warm query")
-                .id(Id::new("warm-label"))
-                .title_bar(false)
-                .resizable(false)
-                .anchor(Align2::CENTER_BOTTOM, vec2(0., -12.))
-                .show(ctx, |ui| {
-                    ui.label(mono(label));
-                });
-        }
+        self.capture.draw_query(ctx);
+        #[cfg(feature = "capture")]
+        self.verify_capture_route();
         self.choose_files(ctx);
     }
 }
@@ -1952,26 +2124,116 @@ fn main() -> eframe::Result {
         .with_inner_size([1290., 822.])
         .with_min_inner_size([1030., 690.]);
     #[cfg(feature = "capture")]
-    let viewport =
-        if std::env::var_os("S1_CAPTURE_CASE").is_some() || std::env::var_os("S2_VIEW").is_some() {
-            viewport
-                .with_active(false)
-                .with_taskbar(false)
-                .with_position([36., 42.])
-        } else {
-            viewport
-        };
+    let viewport = if std::env::var_os("S1_CAPTURE_CASE").is_some()
+        || std::env::var_os("S2_VIEW").is_some()
+        || std::env::var_os("S3_VIEW").is_some()
+        || std::env::var_os("S3_TOOL_VIEW").is_some()
+    {
+        viewport
+            .with_active(false)
+            .with_taskbar(false)
+            .with_position([36., 42.])
+    } else {
+        viewport
+    };
+    // Select once for the lifetime of the window. Use the same presentation
+    // strategy for interactive work and for every automated capture.
+    let paced = use_frame_cadence(
+        twin_runtime::single_processor_mask(),
+        std::env::args_os().skip(1).any(|a| a == "--native-vsync"),
+    );
     let native = eframe::NativeOptions {
         viewport,
+        vsync: !paced,
         renderer: eframe::Renderer::Glow,
         ..Default::default()
     };
-    eframe::run_native(PRODUCT, native, Box::new(|cc| Ok(Box::new(App::start(cc)))))
+    eframe::run_native(
+        PRODUCT,
+        native,
+        Box::new(move |cc| Ok(Box::new(App::start(cc, paced)))),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn native_swap_wait_is_the_default_except_for_one_processor() {
+        assert!(!use_frame_cadence(false, false));
+        assert!(!use_frame_cadence(false, true));
+        assert!(use_frame_cadence(true, false));
+        assert!(!use_frame_cadence(true, true));
+    }
+
+    #[test]
+    fn frame_limit_charges_only_the_unspent_time_of_a_new_frame() {
+        let now = std::time::Instant::now();
+        let mut clock = FrameCadence::default();
+        let p = FrameCadence::PERIOD;
+        assert_eq!(clock.remaining(0, now), Some(Duration::ZERO));
+        clock.started = Some((4, now));
+        assert_eq!(clock.remaining(4, now), None);
+        assert_eq!(clock.remaining(4, now + 2 * p), None);
+        assert_eq!(clock.remaining(5, now), Some(p));
+        assert_eq!(
+            clock.remaining(5, now + Duration::from_millis(7)),
+            Some(p - Duration::from_millis(7))
+        );
+        assert_eq!(clock.remaining(5, now + p), Some(Duration::ZERO));
+        assert_eq!(
+            clock.remaining(500, now + Duration::from_secs(60)),
+            Some(Duration::ZERO)
+        );
+    }
+
+    #[test]
+    fn drawer_matches_full_scan_including_roles_after_the_last_displayed_ref() {
+        let detail = reason::Detail {
+            member: Member {
+                native: "A".into(),
+                instance: "A1".into(),
+            },
+            from: vec!["l1-8".into()],
+            workloads: vec![],
+            mappings: vec!["w1-2".into()],
+        };
+        for count in [0, 1, 6, 7, 8, 65_535] {
+            let mut ids: Vec<_> = (1..=count).map(|i| format!("o1-{i}")).collect();
+            if count > 0 {
+                ids.extend(["i1", "l1-8", "l1-9", "w1-1", "w1-2"].map(String::from));
+            }
+            ids.sort_unstable();
+            for selected in [None, Some(&detail)] {
+                let old: Vec<_> = ids
+                    .iter()
+                    .filter(|w| {
+                        selected.is_none_or(|m| {
+                            !w.contains('-') || m.from.contains(w) || m.mappings.contains(w)
+                        })
+                    })
+                    .collect();
+                let refs = References {
+                    witnesses: &ids,
+                    detail: selected,
+                };
+                let mut preview = refs.iter().peekable();
+                assert_eq!(preview.peek().is_none(), old.is_empty());
+                assert_eq!(
+                    preview.by_ref().take(12).collect::<Vec<_>>(),
+                    old[..old.len().min(12)]
+                );
+                assert_eq!(preview.next().is_some(), old.len() > 12);
+                for r in Role::ALL {
+                    assert_eq!(
+                        refs.has_role(r),
+                        old.iter().any(|w| w.split('-').next() == Some(r.id()))
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn revision_markers_are_local_to_catalog_scope_and_content() {
         let x = ActiveRecord {
@@ -1992,5 +2254,86 @@ mod tests {
         assert!(!x.matches(Some(&x.catalog), Audience::Limited, &entry));
         entry.identity = "new".into();
         assert!(!x.matches(Some(&x.catalog), Audience::Full, &entry));
+    }
+}
+
+#[cfg(test)]
+mod ledger_tests {
+    use super::*;
+
+    #[test]
+    fn unfiltered_and_filtered_rows_keep_their_original_one_based_ordinals() {
+        let rows = RowIndex::All(65_535);
+        assert_eq!(rows.len(), 65_535);
+        assert!(!rows.contains(0));
+        assert!(rows.contains(1));
+        assert!(rows.contains(65_535));
+        assert!(!rows.contains(65_536));
+        assert_eq!(rows.ordinal(0), 1);
+        assert_eq!(rows.ordinal(65_534), 65_535);
+        let filtered = RowIndex::Filtered(vec![2, 37, 65_535]);
+        assert_eq!(filtered.len(), 3);
+        assert!(filtered.contains(37));
+        assert!(!filtered.contains(38));
+        assert_eq!(filtered.ordinal(0), 2);
+        assert_eq!(filtered.ordinal(2), 65_535);
+        for empty in [RowIndex::All(0), RowIndex::Filtered(vec![])] {
+            assert_eq!(empty.len(), 0);
+            assert!(!empty.contains(1));
+        }
+    }
+
+    #[test]
+    fn selected_line_includes_every_diagnostic_in_original_order() {
+        let diags = [
+            Diagnostic::new(2, 1, "one"),
+            Diagnostic::new(2, 5, "two"),
+            Diagnostic::new(9, 1, "three"),
+        ];
+        for n in [0, 1, 2, 3, 8, 9, 10, u32::MAX] {
+            let expected: Vec<_> = diags.iter().filter(|d| d.ordinal == n).collect();
+            assert_eq!(diagnostics_at(&diags, n).collect::<Vec<_>>(), expected);
+        }
+    }
+
+    #[test]
+    fn drawer_skips_long_unrelated_prefix_without_reordering_physical_ids() {
+        let detail = reason::Detail {
+            member: Member {
+                native: "A".into(),
+                instance: "A1".into(),
+            },
+            from: vec!["l1-1".into()],
+            workloads: vec!["WA".into()],
+            mappings: (50_001..=99_998).map(|i| format!("w1-{i}")).collect(),
+        };
+        let mut ids: Vec<_> = (1..=99_998).map(|n| format!("w1-{n}")).collect();
+        ids.extend(["l1", "l1-1", "l1-2", "w1"].map(String::from));
+        ids.sort_unstable();
+        let refs = References {
+            witnesses: &ids,
+            detail: Some(&detail),
+        };
+        let mut expected = vec!["l1".to_string(), "l1-1".into(), "w1".into()];
+        expected.extend((50_001..=50_009).map(|n| format!("w1-{n}")));
+        let mut preview = refs.iter();
+        assert_eq!(
+            preview.by_ref().take(12).cloned().collect::<Vec<_>>(),
+            expected
+        );
+        assert_eq!(preview.next().unwrap(), "w1-50010");
+        assert!(refs.has_role(Role::L1) && refs.has_role(Role::W1));
+        assert!(!refs.has_role(Role::O1));
+        let physical: Vec<_> = [1, 9, 10, 11, 99, 100, 101, 999, 10_000, 99_999]
+            .map(|i| format!("w1-{i}"))
+            .to_vec();
+        for n in [
+            0, 1, 2, 8, 9, 10, 11, 12, 98, 99, 100, 101, 102, 999, 1000, 9999, 10_000, 99_999,
+            100_000,
+        ] {
+            for id in [format!("w1-{n}"), format!("l1-{n}"), format!("w1-0{n}")] {
+                assert_eq!(physical_reference(&physical, &id), physical.contains(&id));
+            }
+        }
     }
 }

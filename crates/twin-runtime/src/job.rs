@@ -431,10 +431,12 @@ impl Reader {
         }
         Ok(())
     }
-    pub fn try_wait(&mut self) -> Result<Option<ExitStatus>> {
+    /// Wake immediately on child exit. Keep cancellation checks at most one
+    /// short wait apart when the interpreter is still running.
+    pub fn wait_for_completion(&mut self) -> Result<Option<ExitStatus>> {
         let mut code = 0u32;
         // SAFETY: handle and exit-code output remain valid for both calls.
-        match unsafe { WaitForSingleObject(self.process.as_raw_handle(), 0) } {
+        match unsafe { WaitForSingleObject(self.process.as_raw_handle(), 8) } {
             WAIT_TIMEOUT => Ok(None),
             WAIT_OBJECT_0 => {
                 self.ended = true;
@@ -464,5 +466,19 @@ impl Drop for Reader {
             let _ = self.kill();
             let _ = self.wait();
         }
+    }
+}
+
+/// A scheduling hint for this host process only. A group ambiguity, failed
+/// read or inconsistent mask keeps the ordinary per-ordinal transport.
+pub(crate) fn one_logical_processor() -> bool {
+    let (mut process, mut system) = (0usize, 0usize);
+    // SAFETY: the pseudo-handle is for this process and both writable masks
+    // live through the call. Neither the process nor the system is modified.
+    unsafe {
+        GetActiveProcessorGroupCount() == 1
+            && GetProcessAffinityMask(GetCurrentProcess(), &mut process, &mut system) != 0
+            && process.is_power_of_two()
+            && process & system == process
     }
 }

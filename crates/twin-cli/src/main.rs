@@ -1,6 +1,9 @@
 //! Desktop and command line share Draft, Inspection and the exact same reader.
 #![forbid(unsafe_code)]
+mod audit;
 mod explain;
+mod review;
+mod tools;
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
@@ -11,7 +14,7 @@ use twin_runtime::{Draft, decode, exchange, input, store::Catalog};
 #[command(
     name = "twin",
     version,
-    about = "Local Network Twin | S1 evidence and S2 explanations",
+    about = "Local Network Twin | S1 Evidence, S2 Explain and S3 Compare",
     after_help = "Examples: twin demo --case 1  |  twin inspect examples/orders --training  |  twin demo --limited --json"
 )]
 struct Options {
@@ -58,8 +61,20 @@ impl From<Shape> for Form {
 }
 #[derive(Subcommand)]
 enum Action {
+    /// Inspect saved selections, schedules, asset sheets, time windows, trust and path evidence locally.
+    Tools(Box<tools::Tools>),
     /// Run or reopen an offline S2 explanation.
     Explain(explain::Explain),
+    /// Compare, save and reconcile an offline S3 investigation.
+    Review(Box<review::Compare>),
+    /// Verify or display the ordered history of a saved service review.
+    Lineage(audit::Lineage),
+    /// Inspect one scoped installation attempt from saved synthetic measurements.
+    Attempt(audit::Attempt),
+    /// Compare the selection behind two authorized saved ledger projections.
+    CompareScope(audit::CompareScope),
+    /// Compare selected eligible investigation requests to a fixed step count.
+    StepFit(audit::StepFit),
     /// Inspect one unbound synthetic .txt, .cfg or .log as inert UTF-8.
     Text {
         path: PathBuf,
@@ -244,7 +259,13 @@ fn ledger(d: &Inputs) {
 fn run(options: Options) -> Result<()> {
     let cancel = twin_runtime::cli_cancel()?;
     let (draft, saving) = match options.command {
+        Action::Tools(args) => return args.run(cancel),
         Action::Explain(args) => return explain::execute(args, options.json, cancel),
+        Action::Review(args) => return review::execute(*args, options.json, cancel),
+        Action::Lineage(args) => return args.run(cancel),
+        Action::Attempt(args) => return args.run(cancel),
+        Action::CompareScope(args) => return args.run(cancel),
+        Action::StepFit(args) => return args.run(cancel),
         Action::Handoff {
             folder,
             case,

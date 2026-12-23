@@ -8,6 +8,14 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
 use twin_core::{Role, exercise};
+#[path = "paired/boundaries.rs"]
+mod boundaries;
+#[path = "paired/handovers.rs"]
+mod handovers;
+#[path = "paired/history.rs"]
+mod history;
+#[path = "paired/tools.rs"]
+mod tools;
 static NUMBER: AtomicU64 = AtomicU64::new(0);
 fn root() -> PathBuf {
     let t = std::env::temp_dir();

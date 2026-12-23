@@ -4,6 +4,10 @@ use anyhow::{Result, ensure};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+mod cells;
+#[cfg(test)]
+mod tests;
+
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum State {
@@ -220,12 +224,16 @@ fn active(s: &Inputs, r: Role, time: u32) -> Vec<&Row> {
         .filter(|row| row.time.at(time))
         .collect()
 }
-fn witnessed(s: &Inputs, r: Role, rows: &[&Row]) -> Vec<String> {
-    let mut v = vec![];
+fn extend_witnesses(out: &mut Vec<String>, s: &Inputs, r: Role, rows: &[&Row]) {
     if s.get(&r).is_some_and(|s| s.unbound.is_none()) {
-        v.push(r.id().to_string());
-        v.extend(rows.iter().map(|x| x.id()))
+        out.reserve(rows.len() + 1);
+        out.push(r.id().to_string());
+        out.extend(rows.iter().map(|x| x.id()));
     }
+}
+fn witnessed(s: &Inputs, r: Role, rows: &[&Row]) -> Vec<String> {
+    let mut v = Vec::new();
+    extend_witnesses(&mut v, s, r, rows);
     v
 }
 fn is_closed(origin: &BTreeMap<Role, Origin>, r: Role) -> bool {
@@ -235,142 +243,53 @@ fn file_only(origin: &BTreeMap<Role, Origin>, r: Role) -> bool {
     origin.get(&r).is_some_and(|o| !o.matched)
 }
 
-fn rendered(row: &Row) -> Result<Vec<String>> {
-    use std::net::Ipv4Addr;
-    ensure!(
-        matches!(row.time, Valid::Point(_))
-            == matches!(row.fact.role(), Role::F1 | Role::L1 | Role::O1),
-        "time shape outside role"
-    );
-    match &row.fact {
-        Fact::Frontend {
-            realm,
-            sport,
-            dport,
-            ..
-        } => ensure!(
-            realm == "W" && *sport != 0 && *dport != 0,
-            "invalid event fields"
-        ),
-        Fact::Listener { port, .. } => ensure!(*port != 0, "invalid listener port"),
-        _ => {}
-    }
-    let mut out: Vec<String> = match &row.fact {
-        Fact::Owner { owner } => vec![
-            "Orders".into(),
-            owner.clone(),
-            "ADC1".into(),
-            "P".into(),
-            "L".into(),
-        ],
-        Fact::Firewall => vec!["FW1".into(), "W".into(), "firewall".into()],
-        Fact::Listener {
-            dns,
-            protocol,
-            port,
-            vip,
-            realm,
-        } => vec![
-            "ADC1".into(),
-            "P".into(),
-            "L".into(),
-            dns.clone(),
-            protocol.clone(),
-            port.to_string(),
-            Ipv4Addr::from(*vip).to_string(),
-            realm.clone(),
-        ],
-        Fact::Member(m) => vec![
-            "ADC1".into(),
-            "P".into(),
-            "L".into(),
-            "Shop".into(),
-            m.native.clone(),
-            m.instance.clone(),
-        ],
-        Fact::Binding { member, workload } => vec![
-            "ADC1".into(),
-            "P".into(),
-            "Shop".into(),
-            member.native.clone(),
-            member.instance.clone(),
-            workload.clone(),
-        ],
-        Fact::Frontend {
-            event,
-            bound,
-            realm,
-            src,
-            sport,
-            dst,
-            dport,
-            protocol,
-        } => {
-            let [a, p, l] = if *bound {
-                ["ADC1", "P", "L"]
-            } else {
-                ["?", "?", "?"]
-            };
-            vec![
-                "Obs1".into(),
-                event.clone(),
-                a.into(),
-                p.into(),
-                l.into(),
-                "inbound".into(),
-                realm.clone(),
-                Ipv4Addr::from(*src).to_string(),
-                sport.to_string(),
-                Ipv4Addr::from(*dst).to_string(),
-                dport.to_string(),
-                protocol.clone(),
-            ]
-        }
+// Adjacent subjects prove the count only for a nondecreasing sequence.
+// Any inversion requires grouping the entire sheet, including the prefix.
+fn subjects_in_order(rows: &[Row]) -> Option<usize> {
+    let mut subjects = rows.iter().map(|row| row.fact.subject());
+    let Some(mut prev) = subjects.next() else {
+        return Some(0);
     };
-    ensure!(
-        !out.iter().any(|v| v.is_empty()
-            || v.len() > MAX_CELL
-            || !v
-                .bytes()
-                .all(|b| b.is_ascii_graphic() && b != b',' && b != b'"')),
-        "inadmissible cell"
-    );
-    for (i, value) in out.iter().enumerate() {
-        ensure!(
-            !value.contains('?')
-                || matches!(row.fact, Fact::Frontend { bound: false, .. })
-                    && (2..5).contains(&i)
-                    && value == "?",
-            "reserved unknown marker outside the listener triple"
-        );
-    }
-    match row.time {
-        Valid::Point(s) => {
-            ensure!(
-                s == if row.fact.role() == Role::O1 {
-                    EVENT
-                } else {
-                    CONFIG
-                },
-                "unexpected point"
-            );
-            out.push(clock(s));
-        }
-        Valid::Span(a, b) => {
-            ensure!(a < b && b < 86400, "invalid interval");
-            out.extend([clock(a), clock(b)])
+    let mut count = 1;
+    for current in subjects {
+        match current.cmp(&prev) {
+            std::cmp::Ordering::Less => return None,
+            std::cmp::Ordering::Equal => {}
+            std::cmp::Ordering::Greater => {
+                count += 1;
+                prev = current;
+            }
         }
     }
-    Ok(out)
+    Some(count)
+}
+
+fn by_subject(rows: &[Row]) -> Vec<&Row> {
+    let mut ordered: Vec<_> = rows.iter().collect();
+    // Stable within each subject so the first active observation is unchanged.
+    ordered.sort_by_key(|&row| row.fact.subject());
+    ordered
+}
+
+fn distinct_subjects(rows: &[Row]) -> usize {
+    subjects_in_order(rows).unwrap_or_else(|| {
+        let mut ordered = by_subject(rows);
+        ordered.dedup_by(|a, b| a.fact.subject() == b.fact.subject());
+        ordered.len()
+    })
 }
 
 fn verify_locations(f: &Sheet, data: &[u8]) -> Result<()> {
+    // A field diagnostic cannot turn an invalid file into a partial import.
+    // Apply these rules even for rejected rows or an unrecognized header.
+    ensure!(data.is_ascii(), "non-ASCII receipt source");
     let first_end = data
         .iter()
         .position(|&v| v == b'\n')
         .ok_or_else(|| anyhow::anyhow!("no header"))?;
     let first = &data[..first_end];
     let header = first.strip_suffix(b"\r").unwrap_or(first);
+    ensure!(!header.contains(&b'\r'), "bad header boundary");
     ensure!(
         (header == f.role.header().as_bytes()) == f.unbound.is_none(),
         "header/role disagreement"
@@ -397,7 +316,9 @@ fn verify_locations(f: &Sheet, data: &[u8]) -> Result<()> {
             "non-contiguous evidence"
         );
         ensure!(
-            data.get(end..end + eol.len()) == Some(eol) && !data[start..end].contains(&b'\n'),
+            data.get(end..end + eol.len()) == Some(eol)
+                && !data[start..end].contains(&b'\n')
+                && !data[start..end].contains(&b'\r'),
             "bad line boundary"
         );
         let mut token_start = start;
@@ -424,47 +345,44 @@ fn verify_locations(f: &Sheet, data: &[u8]) -> Result<()> {
         pos = end + eol.len();
     }
     ensure!(pos == data.len(), "unaccounted evidence");
-    let mut subjects = BTreeSet::new();
     for row in &f.rows {
         let loc = &f.lines[row.ordinal as usize - 1];
-        let expected = rendered(row)?;
-        let mut pos = loc.line.start as usize;
-        ensure!(loc.cells.len() == expected.len(), "missing field");
-        for (index, (s, c)) in expected.iter().zip(&loc.cells).enumerate() {
-            if index > 0 {
-                ensure!(data.get(pos) == Some(&b','), "missing field separator");
-                pos += 1
-            }
-            ensure!(
-                pos == c.start as usize && data.get(pos..c.end as usize) == Some(s.as_bytes()),
-                "cell and observation disagree"
-            );
-            pos = c.end as usize;
-        }
-        ensure!(pos == loc.line.end as usize, "row length mismatch");
-        subjects.insert(row.fact.subject());
+        cells::verify(row, loc, data)?;
     }
     ensure!(
-        subjects.len() == f.counts.distinct as usize,
+        distinct_subjects(&f.rows) == f.counts.distinct as usize,
         "distinct subject count mismatch"
     );
     Ok(())
 }
 
 fn compatible(a: &Fact, b: &Fact) -> bool {
-    if a == b {
-        return true;
+    // Only listener binding may differ for compatible frontend evidence.
+    match (a, b) {
+        (
+            Fact::Frontend {
+                event,
+                bound: _,
+                realm,
+                src,
+                sport,
+                dst,
+                dport,
+                protocol,
+            },
+            Fact::Frontend {
+                event: e,
+                bound: _,
+                realm: r,
+                src: s,
+                sport: sp,
+                dst: d,
+                dport: dp,
+                protocol: p,
+            },
+        ) => (event, realm, src, sport, dst, dport, protocol) == (e, r, s, sp, d, dp, p),
+        _ => a == b,
     }
-    if let (Fact::Frontend { bound: aa, .. }, Fact::Frontend { bound: bb, .. }) = (a, b)
-        && aa != bb
-    {
-        let mut other = b.clone();
-        if let Fact::Frontend { bound, .. } = &mut other {
-            *bound = *aa;
-        }
-        return *a == other;
-    }
-    false
 }
 
 // A conservation equation alone cannot prove which line was excluded.
@@ -489,7 +407,15 @@ fn check_exercise_exclusions(sheet: &Sheet) -> Result<()> {
     Ok(())
 }
 fn verify_accounting(sheet: &Sheet, bytes: &[u8]) -> Result<()> {
-    let mut seen = BTreeSet::new();
+    // In physical order a strictly increasing admitted prefix is already
+    // an exact searchable index. On the first inversion, preserve all of it.
+    let raw_at = |row: &Row| {
+        let loc = &sheet.lines[row.ordinal as usize - 1].line;
+        &bytes[loc.start as usize..loc.end as usize]
+    };
+    let mut prefix = 0usize;
+    let mut seen: Option<BTreeSet<&[u8]>> = None;
+    let mut tokens = Vec::new();
     let mut rejected = 0;
     let mut duplicate = 0;
     let mut row = sheet.rows.iter().peekable();
@@ -519,31 +445,50 @@ fn verify_accounting(sheet: &Sheet, bytes: &[u8]) -> Result<()> {
             "missing or unexpected unbound evidence"
         );
         if admitted.is_some() {
+            ensure!(exclusion.is_none(), "admitted line is excluded or repeated");
+            if seen.is_none() && prefix > 0 {
+                let previous = raw_at(&sheet.rows[prefix - 1]);
+                match raw.cmp(previous) {
+                    std::cmp::Ordering::Less => {
+                        seen = Some(sheet.rows[..prefix].iter().map(raw_at).collect());
+                    }
+                    std::cmp::Ordering::Equal => {
+                        anyhow::bail!("admitted line is excluded or repeated")
+                    }
+                    std::cmp::Ordering::Greater => {}
+                }
+            }
             ensure!(
-                exclusion.is_none() && seen.insert(raw),
+                seen.as_mut().is_none_or(|index| index.insert(raw)),
                 "admitted line is excluded or repeated"
             );
+            prefix += 1;
         } else {
             let diag =
                 exclusion.ok_or_else(|| anyhow::anyhow!("line lacks an accounting decision"))?;
+            let previously_admitted = || match &seen {
+                Some(index) => index.contains(raw),
+                None => sheet.rows[..prefix]
+                    .binary_search_by(|row| raw_at(row).cmp(raw))
+                    .is_ok(),
+            };
             if diag.reason == "duplicate" {
-                ensure!(diag.key == 0 && seen.contains(raw), "unproved duplicate");
+                ensure!(diag.key == 0 && previously_admitted(), "unproved duplicate");
                 duplicate += 1;
             } else {
                 ensure!(
-                    !seen.contains(raw),
+                    !previously_admitted(),
                     "previously admitted line classified as rejected"
                 );
                 let expected = if sheet.unbound.is_some() {
                     ("syntax", 0)
                 } else {
-                    let tokens = loc
-                        .cells
-                        .iter()
-                        .map(|cell| {
-                            std::str::from_utf8(&bytes[cell.start as usize..cell.end as usize])
-                        })
-                        .collect::<Result<Vec<_>, _>>()?;
+                    tokens.clear();
+                    for cell in &loc.cells {
+                        tokens.push(std::str::from_utf8(
+                            &bytes[cell.start as usize..cell.end as usize],
+                        )?);
+                    }
                     columns::validate(sheet.role, &tokens)
                         .err()
                         .ok_or_else(|| anyhow::anyhow!("valid physical row suppressed by reader"))?
@@ -609,6 +554,7 @@ pub fn check_receipt(files: &Sources, s: &Inputs) -> Result<()> {
                 prev = cell.end;
             }
         }
+        let width = r.header().split(',').count();
         let mut ord = 0;
         for row in &f.rows {
             ensure!(
@@ -616,7 +562,7 @@ pub fn check_receipt(files: &Sources, s: &Inputs) -> Result<()> {
                 "invalid row identity"
             );
             ensure!(
-                f.lines[row.ordinal as usize - 1].cells.len() == r.header().split(',').count(),
+                f.lines[row.ordinal as usize - 1].cells.len() == width,
                 "missing cell locator"
             );
             ord = row.ordinal;
@@ -651,24 +597,26 @@ fn annotate_conflicts(s: &mut Inputs) {
             Role::O1 => &[EVENT],
             _ => &[CONFIG],
         };
-        for instant in instants {
-            let mut grouped: BTreeMap<_, Vec<&Row>> = BTreeMap::new();
-            for row in &f.rows {
-                if row.time.at(*instant) {
-                    grouped.entry(row.fact.subject()).or_default().push(row)
+        if subjects_in_order(&f.rows) != Some(f.rows.len()) {
+            let ordered = by_subject(&f.rows);
+            let key = match r {
+                Role::D1 | Role::W1 => 11,
+                _ => 0,
+            };
+            for group in ordered.chunk_by(|a, b| a.fact.subject() == b.fact.subject()) {
+                if group.len() == 1 {
+                    continue;
                 }
-            }
-            for rows in grouped.values() {
-                let first = &rows[0].fact;
-                if rows.iter().any(|x| !compatible(&x.fact, first)) {
-                    let key = match r {
-                        Role::D1 | Role::W1 => 11,
-                        _ => 0,
-                    };
-                    f.diagnostics.extend(
-                        rows.iter()
-                            .map(|row| Diagnostic::new(row.ordinal, key, "conflict")),
-                    );
+                for &instant in instants {
+                    let active = group.iter().copied().filter(|row| row.time.at(instant));
+                    let mut remaining = active.clone();
+                    if let Some(first) = remaining.next()
+                        && remaining.any(|row| !compatible(&row.fact, &first.fact))
+                    {
+                        f.diagnostics.extend(
+                            active.map(|row| Diagnostic::new(row.ordinal, key, "conflict")),
+                        );
+                    }
                 }
             }
         }
@@ -876,13 +824,9 @@ fn evaluate_request(
     let mut origin = BTreeMap::new();
     let mut omissions = BTreeMap::new();
     let mut units = 0u64;
-    let mut charge = |step: &str| -> Result<()> {
-        before_field(units, budget, step, cancel)?;
-        units += 1;
-        Ok(())
-    };
     for &r in roles {
-        charge(r.id())?;
+        before_field(units, budget, || r.id().to_owned(), cancel)?;
+        units += 1;
         let mut issued = card.as_ref().and_then(|(n, base)| {
             base.get(&r)
                 .filter(|expected| files.get(&r) == Some(*expected))
@@ -924,7 +868,8 @@ fn evaluate_request(
             check_exercise_exclusions(sheet)?;
         }
         for row in &sheet.rows {
-            charge(&row.id())?;
+            before_field(units, budget, || row.id(), cancel)?;
+            units += 1;
         }
         let changed = issued.is_some() && (is_x08 || exercise::CARD[r as usize].0 != sheet.sha256);
         let exp = issued.and_then(|n| expected(n, r));
@@ -1067,12 +1012,17 @@ impl std::fmt::Display for Interrupted {
     }
 }
 impl std::error::Error for Interrupted {}
-fn before_field(units: u64, budget: u64, next: &str, cancel: &AtomicBool) -> Result<()> {
+fn before_field(
+    units: u64,
+    budget: u64,
+    next: impl FnOnce() -> String,
+    cancel: &AtomicBool,
+) -> Result<()> {
     let cancelled = cancel.load(Ordering::Acquire);
     if cancelled || units >= budget {
         return Err(Interrupted {
             prefix: units,
-            next: next.into(),
+            next: next(),
             cancelled,
         }
         .into());
@@ -1098,13 +1048,13 @@ fn resolve(
         omissions,
     } = admitted;
     let mut charge = |step: &str| -> Result<()> {
-        before_field(units, budget, step, cancel)?;
+        before_field(units, budget, || step.to_owned(), cancel)?;
         units += 1;
         Ok(())
     };
     let mut answers = vec![];
     let mut projection_issue = None;
-    let mut details = BTreeMap::<Member, Detail>::new();
+    let mut details = BTreeMap::<&Member, Detail>::new();
     if !events_only {
         if scope == Audience::Full {
             charge("owner")?;
@@ -1160,11 +1110,8 @@ fn resolve(
         charge("listener")?;
         let listeners = active(&sources, I1, CONFIG);
         let listener_conflict = listeners
-            .iter()
-            .map(|v| &v.fact)
-            .collect::<BTreeSet<_>>()
-            .len()
-            > 1;
+            .windows(2)
+            .any(|pair| pair[0].fact != pair[1].fact);
         let listener_state = state(
             is_closed(&origin, I1) && !listeners.is_empty(),
             !listeners.is_empty(),
@@ -1195,7 +1142,7 @@ fn resolve(
                     projection_issue = Some("ambiguous compact member identifier".into())
                 }
                 details
-                    .entry(key.clone())
+                    .entry(key)
                     .or_insert_with(|| Detail {
                         member: key.clone(),
                         from: vec![],
@@ -1289,15 +1236,10 @@ fn resolve(
         let at_event = active(&sources, I1, EVENT);
         let observed = active(&sources, O1, EVENT);
         let mut ew = witnessed(&sources, I1, &at_event);
-        ew.extend(witnessed(&sources, O1, &observed));
+        extend_witnesses(&mut ew, &sources, O1, &observed);
         let mut ev = vec![];
         let mut conflict = false;
-        let single = at_event
-            .iter()
-            .map(|r| &r.fact)
-            .collect::<BTreeSet<_>>()
-            .len()
-            == 1;
+        let listener_conflict = at_event.windows(2).any(|pair| pair[0].fact != pair[1].fact);
         let mut conflicting = BTreeSet::new();
         if let Some(s) = sources.get(&O1) {
             for d in &s.diagnostics {
@@ -1322,7 +1264,7 @@ fn resolve(
             if !bound {
                 continue;
             }
-            if conflicting.contains(&row.ordinal) || at_event.len() > 1 && !single {
+            if conflicting.contains(&row.ordinal) || listener_conflict {
                 join_diagnostics.push(Diagnostic::new(row.ordinal, 11, "conflict"));
                 conflict = true;
                 continue;
@@ -1370,6 +1312,7 @@ fn resolve(
     if cancel.load(Ordering::Relaxed) {
         anyhow::bail!("cancelled before completion")
     }
+    let members = details.into_values().collect();
     Ok(Inspection {
         scope,
         mode,
@@ -1380,7 +1323,7 @@ fn resolve(
         origin,
         omissions,
         answers,
-        members: details.into_values().collect(),
+        members,
         join_diagnostics,
         units,
         projection_issue,

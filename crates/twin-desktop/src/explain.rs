@@ -2,6 +2,7 @@
 //! and no transfer actions while the selected root is changing.
 use super::*;
 mod details;
+mod evidence;
 #[cfg(feature = "capture")]
 use std::path::Path;
 use std::sync::mpsc::TryRecvError;
@@ -52,6 +53,8 @@ fn choice(s: &str) -> String {
         "missing" => "Missing bridge".into(),
         "uncertain" => "Unknown selector".into(),
         "collision" => "Collision".into(),
+        "later" => "Reported later".into(),
+        "no-deadline" => "No response deadline".into(),
         x => {
             let mut a = x.replace('-', " ");
             if let Some(ch) = a.get_mut(0..1) {
@@ -184,6 +187,7 @@ impl Drop for Pending {
 
 pub(super) struct Desk {
     active: bool,
+    to_compare: bool,
     current: Option<Review>,
     saved: Option<PathBuf>,
     observation: Option<Box<twin_explain::assessment::Report>>,
@@ -203,6 +207,7 @@ impl Desk {
     pub(super) fn new() -> Self {
         Self {
             active: false,
+            to_compare: false,
             current: None,
             saved: None,
             observation: None,
@@ -218,6 +223,9 @@ impl Desk {
             #[cfg(feature = "capture")]
             qa: None,
         }
+    }
+    pub(super) fn take_compare(&mut self) -> bool {
+        std::mem::take(&mut self.to_compare)
     }
     pub(super) fn visible(&self) -> bool {
         self.active
@@ -464,7 +472,11 @@ impl Desk {
             }
             ui.add_space(10.);
             ui.label(caption("OTHER WORKSPACES").color(LIGHT));
-            if nav_height(ui, "S1   Evidence", false, 31.).clicked() {
+            if nav_height(ui, "S3   Compare", false, 29.).clicked() {
+                self.active = false;
+                self.to_compare = true;
+            }
+            if nav_height(ui, "S1   Evidence", false, 29.).clicked() {
                 self.active = false;
             }
         });
@@ -571,18 +583,19 @@ impl Desk {
                     let selected = if !main.contains(&self.case.as_str()) {
                         choice(&self.case)
                     } else {
-                        "More cases".to_owned()
+                        format!("All {} cases", all.len())
                     };
-                    ComboBox::from_id_salt(("other-case", study.label()))
-                        .selected_text(selected)
-                        .width(113.)
-                        .show_ui(ui, |ui| {
-                            for &n in all {
-                                if ui.selectable_label(self.case == n, choice(n)).clicked() {
-                                    self.example(study, n, ui.ctx());
-                                }
-                            }
-                        });
+                    if let Some(i) = menus::choose(
+                        ui,
+                        ("other-case", study.label()),
+                        113.,
+                        selected,
+                        all.len(),
+                        all.iter().position(|&name| self.case == name),
+                        |i| choice(all[i]),
+                    ) {
+                        self.example(study, all[i], ui.ctx());
+                    }
                 }
             });
         });
@@ -617,19 +630,17 @@ impl Desk {
             if r.worlds.len() > 1 {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(small("Shared completion"));
-                    let old = self.world;
-                    ComboBox::from_id_salt("world")
-                        .selected_text(format!("{} of {}", self.world + 1, r.worlds.len()))
-                        .show_ui(ui, |ui| {
-                            for (i, w) in r.worlds.iter().enumerate() {
-                                ui.selectable_value(
-                                    &mut self.world,
-                                    i,
-                                    format!("{} · {}", i + 1, w.result.label()),
-                                );
-                            }
-                        });
-                    if self.world != old {
+                    if let Some(i) = menus::choose(
+                        ui,
+                        "world",
+                        100.,
+                        format!("{} of {}", self.world + 1, r.worlds.len()),
+                        r.worlds.len(),
+                        Some(self.world),
+                        |i| format!("{} · {}", i + 1, r.worlds[i].result.label()),
+                    ) && i != self.world
+                    {
+                        self.world = i;
                         self.step = None;
                     }
                     if let Some(w) = r.worlds.get(self.world) {
@@ -796,7 +807,7 @@ impl Desk {
             }
             return;
         }
-        details::focus(ui, answer);
+        details::focus(ui, answer, self.world);
         label(ui, "QUESTION PROFILE");
         fact(ui, "Selected study", title(r.document.study()));
         fact(
@@ -874,6 +885,7 @@ impl Desk {
                     None => "Unknown",
                 },
             );
+            evidence::commit_timing(ui, h);
             Grid::new("history-stages")
                 .striped(true)
                 .num_columns(3)
@@ -888,7 +900,6 @@ impl Desk {
                         ("Proxy output ready", &h.r.ready),
                         ("Deadline interference", &h.r.deadline_breach),
                         ("Business commitment", &h.r.commit),
-                        ("Commit timeliness", &h.r.commit_timeliness),
                         ("Uniqueness", &h.r.exactly_once),
                     ] {
                         ui.label(body(title));
@@ -935,14 +946,7 @@ impl Desk {
         }
     }
     fn show_service(ui: &mut Ui, s: &service::Report) {
-        ui.horizontal_wrapped(|ui| {
-            fact(ui, "Requests", s.requests.len().to_string());
-            fact(
-                ui,
-                "Shared upstream connections",
-                s.backend_connections.len().to_string(),
-            );
-        });
+        evidence::upstream(ui, s);
         for window in &s.dispatch_windows {
             ui.add_space(8.);
             card().show(ui, |ui| {
@@ -1034,6 +1038,7 @@ impl Desk {
             details::capacity_vectors(ui, c);
             return;
         }
+        ui.label(body("Current checks every allowed assignment in each possible state. If states disagree, Current is Hold. Some allocation needs one fit per state. Robust requires every assignment to fit across all states."));
         ui.columns(3, |cols| {
             for ((label, result), col) in [
                 ("Current", c.current),
@@ -1417,7 +1422,7 @@ impl Check {
             let dir = std::env::current_dir().unwrap();
             assert!(
                 dir.parent()
-                    .is_some_and(|p| p == Path::new(r"C:\NetworkTwin\Private\S2\R2\validation"))
+                    .is_some_and(|p| p == Path::new(r"C:\NetworkTwin\Private\S3\R6\validation"))
             );
             let pixels = screen
                 .pixels

@@ -375,6 +375,24 @@ impl Journal {
         })
     }
 
+    /// Confirm both independent cursors before fencing the input boundary.
+    pub(crate) fn cancel_during_replay(
+        &mut self,
+        at: &Progress,
+        replay_prefix: u64,
+        next: &str,
+    ) -> Result<()> {
+        ensure!(
+            at.status == Status::Cancelled
+                && at.prefix == self.schedule.input_units
+                && at.completed_digest.is_none()
+                && replay_prefix < at.prefix
+                && self.schedule.next(replay_prefix).1.as_deref() == Some(next),
+            "cancellation outside validated replay position"
+        );
+        self.record(at)
+    }
+
     /// Pass every ordered callback except Complete. Submit that last receipt
     /// exactly once after validation and the caller's final cancellation check.
     pub(crate) fn record(&mut self, p: &Progress) -> Result<()> {

@@ -1,3 +1,13 @@
+# Network Twin · S3 Local R6
+
+Start with the [current app guide](R6_START.md). It covers phased inventory, actual local slot transitions, typed workbook identity, time windows and stopping points in a synthetic forwarding model. Review tools and the three existing workspaces are part of one Windows application.
+
+## S3 Compare
+
+See [the S3 application guide](S3_START.md) for the default workspace, [S2 Explain](S2_START.md) for detailed synthetic packet and service analysis, and [the validation notes](VALIDATION.md) for the build contract. All three workspaces are part of one application. Earlier guides describe their own original build.
+
+---
+
 # Network Twin · S2 Local R2
 
 Start with [the S2 guide](S2_START.md) for the Orders exercises, then [the engineering notes](VALIDATION.md) for the local build and evidence limits. This source snapshot is for synthetic analysis in the prepared Windows environment.

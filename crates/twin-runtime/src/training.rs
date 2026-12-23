@@ -71,7 +71,7 @@ struct Grant {
 const ENROLLED: u64 = 1796083200;
 const UNTIL: u64 = 1827619200;
 
-fn verify_signature(public: &str, kid: &str, message: &[u8], signature: &[u8]) -> Result<()> {
+fn verify_signature(public: &str, kid: &str, message: &[u8], signature: &[u8]) -> Result<String> {
     ensure!(signature.len() <= 256, "signature limit");
     let sign1 = CoseSign1::from_tagged_slice(signature)
         .map_err(|_| anyhow::anyhow!("invalid detached signature"))?;
@@ -96,7 +96,8 @@ fn verify_signature(public: &str, kid: &str, message: &[u8], signature: &[u8]) -
         .to_tagged_vec()
         .map_err(|_| anyhow::anyhow!("invalid signature framing"))?;
     ensure!(canonical == signature, "noncanonical signature");
-    let pk = VerifyingKey::from_sec1_bytes(&hex::decode(public)?)
+    let public = hex::decode(public)?;
+    let pk = VerifyingKey::from_sec1_bytes(&public)
         .map_err(|_| anyhow::anyhow!("missing test issuer"))?;
     sign1
         .verify_detached_signature(message, b"", |sig, tbs| {
@@ -104,7 +105,7 @@ fn verify_signature(public: &str, kid: &str, message: &[u8], signature: &[u8]) -
             pk.verify(tbs, &sig)
         })
         .map_err(|_| anyhow::anyhow!("signature check failed"))?;
-    Ok(())
+    Ok(digest(&public))
 }
 
 struct Documents {
@@ -511,7 +512,15 @@ fn remember(
     Ok(())
 }
 
+/// Fingerprints of the pinned public key and the exact detached signature
+/// that passed package verification. No key material leaves the verifier.
+pub(crate) struct PackageProof {
+    pub signer_sha256: String,
+    pub signature_sha256: String,
+}
+
 pub(crate) struct Lease {
+    pub(crate) package: PackageProof,
     window: Window,
     paths: (PathBuf, PathBuf),
     manifest: String,
@@ -535,7 +544,7 @@ impl Lease {
             "wrong audience or purpose"
         );
         let (pins, prefix) = pins(m.case)?;
-        verify_signature(
+        let signer_sha256 = verify_signature(
             &pins.package,
             &format!("{prefix}package"),
             manifest,
@@ -548,6 +557,10 @@ impl Lease {
         let started = Instant::now();
         let window = inspect_authority(m, &docs, state, &manifest, initial)?;
         let session = Self {
+            package: PackageProof {
+                signer_sha256,
+                signature_sha256: digest(signature),
+            },
             window,
             paths: (dir.path.clone(), state.into()),
             manifest,

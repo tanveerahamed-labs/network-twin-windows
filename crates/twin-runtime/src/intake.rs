@@ -6,14 +6,14 @@ use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::{
     fs::{File, OpenOptions},
-    io::Write,
+    io::{self, Read, Write},
     path::PathBuf,
     sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 use twin_core::{reason::Mode, *};
 static SERIAL: AtomicU64 = AtomicU64::new(1);
-const WORK: &str = r"C:\NetworkTwin\Private\S2\attempts";
+const WORK: &str = r"C:\NetworkTwin\Private\S3\R6\attempts";
 pub(crate) fn next(kind: &str) -> Result<PathBuf> {
     let dir = Dir::open(std::path::Path::new(WORK))?;
     let time = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
@@ -30,14 +30,103 @@ fn record(f: &mut File, data: &Value) -> Result<()> {
     f.sync_all()?;
     Ok(())
 }
+const CHUNK: usize = 64 * 1024;
+fn compare_bytes(mut reader: impl Read, expected: &[u8]) -> Result<()> {
+    let mut buf = vec![0; expected.len().min(CHUNK)];
+    for chunk in expected.chunks(CHUNK) {
+        let actual = &mut buf[..chunk.len()];
+        reader.read_exact(actual)?;
+        ensure!(actual == chunk, "public archive differs");
+    }
+    ensure!(reader.read(&mut [0])? == 0, "public archive differs");
+    Ok(())
+}
+fn verify_public(file: &File, expected: &[u8]) -> Result<()> {
+    let before = file.metadata()?;
+    ensure!(
+        before.len() == expected.len() as u64,
+        "public archive differs"
+    );
+    compare_bytes(file, expected)?;
+    let after = file.metadata()?;
+    ensure!(
+        before.len() == after.len() && before.modified()? == after.modified()?,
+        "source changed while staging"
+    );
+    Ok(())
+}
+#[cfg(windows)]
+fn publish(dir: &Dir, object: &str, data: &[u8]) -> Result<()> {
+    use std::io::Seek;
+    let time = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+    let counter = SERIAL.fetch_add(1, Ordering::Relaxed);
+    let scratch = dir.path.join(format!(
+        ".intake-{}-{time}-{counter}.part",
+        std::process::id()
+    ));
+    crate::ntfs::publish_new(&scratch, &dir.path.join(object), |mut file| {
+        file.write_all(data)?;
+        file.sync_all()?;
+        file.rewind()?;
+        verify_public(file, data)
+    })
+}
+#[cfg(not(windows))]
+fn publish(dir: &Dir, object: &str, data: &[u8]) -> Result<()> {
+    let mut out = OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(dir.path.join(object))?;
+    out.write_all(data)?;
+    out.sync_all()?;
+    Ok(())
+}
+/// Only the card-matched branch in begin can archive a role. Always reopen
+/// and check the final object, including a concurrent publisher's winner.
+fn public_file(dir: &Dir, object: &str, data: &[u8]) -> Result<File> {
+    let mut attempted = false;
+    #[cfg(windows)]
+    let mut retries = 0;
+    let file = loop {
+        match dir.open_file(object) {
+            Ok(f) => break f,
+            Err(e) => {
+                let cause = e.downcast_ref::<io::Error>();
+                if !attempted && cause.is_some_and(|err| err.kind() == io::ErrorKind::NotFound) {
+                    attempted = true;
+                    publish(dir, object, data)?;
+                    continue;
+                }
+                // A winner can briefly still own its exclusive rename handle.
+                #[cfg(windows)]
+                if retries < 8
+                    && cause.and_then(io::Error::raw_os_error)
+                        == Some(windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION as i32)
+                {
+                    retries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                    continue;
+                }
+                return Err(e);
+            }
+        }
+    };
+    verify_public(&file, data)?;
+    Ok(file)
+}
 pub(crate) struct Intake {
     file: File,
+    // A terminal record refers to the exact copy verified at begin. Keep
+    // these read handles until that record is durable or the attempt stops.
+    _public: Vec<File>,
     _dir: Dir,
 }
 impl Intake {
     pub(crate) fn begin(files: &Sources) -> Result<Self> {
-        let path = next("intake")?;
-        let (dir, name) = input::safe_file_location(&path)?;
+        Self::begin_at(&next("intake")?, files)
+    }
+    fn begin_at(path: &std::path::Path, files: &Sources) -> Result<Self> {
+        let (dir, name) = input::safe_file_location(path)?;
         let mut roles = Vec::new();
         let mut staged = vec![];
         for (&role, data) in files {
@@ -46,21 +135,7 @@ impl Intake {
                 || (role == Role::O1 && hash == exercise::F25_O1);
             let archive = if known {
                 let object = format!("{hash}.public");
-                let location = dir.path.join(&object);
-                if !location.try_exists()? {
-                    let mut out = OpenOptions::new()
-                        .create_new(true)
-                        .write(true)
-                        .open(&location)?;
-                    out.write_all(data)?;
-                    out.sync_all()?;
-                }
-                let handle = dir.open_file(&object)?;
-                ensure!(
-                    input::read_pinned(&handle, data.len())? == *data,
-                    "public archive differs"
-                );
-                staged.push(handle);
+                staged.push(public_file(&dir, &object, data)?);
                 Some(object)
             } else {
                 None
@@ -75,7 +150,11 @@ impl Intake {
             &mut file,
             &json!({"kind":"intake","reader":crate::reader_digest(),"protocol":PROTOCOL,"roles":roles,"terminal":false}),
         )?;
-        Ok(Self { file, _dir: dir })
+        Ok(Self {
+            file,
+            _public: staged,
+            _dir: dir,
+        })
     }
     pub(crate) fn finish(mut self, answer: &Inputs) -> Result<()> {
         let rows:Vec<_>=answer.iter().map(|(r,s)|json!({"role":r.id(),"counts":s.counts.list(),"unbound":s.unbound.is_some()})).collect();
@@ -126,3 +205,6 @@ pub fn conversation(
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

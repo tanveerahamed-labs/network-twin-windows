@@ -123,7 +123,13 @@ fn display(a: &Answer) {
             }
         }
         Answer::Worlds(r) => {
-            println!("{:?} · {} · {} worlds", r.mode, r.label(), r.worlds.len());
+            println!(
+                "{:?} · {} · consistent assignments {} · projections {}",
+                r.mode,
+                r.label(),
+                r.coverage.consistent_assignments,
+                r.worlds.len()
+            );
             println!("{}", r.reason);
             if let Some(p) = &r.possibility {
                 println!(

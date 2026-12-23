@@ -7,6 +7,7 @@ publish.workspace = true
 
 
 [dependencies]
+twin-compare.workspace = true
 twin-explain.workspace=true
 twin-channel={path="../twin-channel"}
 twin-core.workspace = true
@@ -21,9 +22,10 @@ p256 = {version = "=0.13.2", default-features=false, features = ["ecdsa","std"]}
 [target.'cfg(windows)'.dependencies]
 rusqlite = { version = "=0.30.0", features = ["winsqlite3"] }
 winapi-util = "0.1.9"
-windows-sys = { version="=0.61.2", features=["Win32_Foundation","Win32_Storage_FileSystem","Win32_Security","Win32_System_JobObjects","Win32_System_Threading","Win32_System_Console","Win32_Security_Isolation","Win32_System_Pipes"] }
+windows-sys = { version="=0.61.2", features=["Win32_Foundation","Win32_Storage_FileSystem","Win32_Security","Win32_System_JobObjects","Win32_System_Threading","Win32_System_Console","Win32_Security_Isolation","Win32_System_Pipes","Win32_System_Time"] }
 [target.'cfg(not(windows))'.dependencies]
 rusqlite = { version = "=0.30.0", features = ["bundled"] }
 
 [features]
 fault-db=[]
+installed-reader-smoke=[]

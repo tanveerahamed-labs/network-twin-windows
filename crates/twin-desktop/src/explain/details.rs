@@ -2,6 +2,9 @@
 use super::*;
 use twin_explain::{assessment, direct, restore, worlds};
 
+#[cfg(test)]
+mod translation_tests;
+
 pub(super) fn badge_for(ui: &mut Ui, a: &Answer) {
     match a {
         Answer::History(h) if !h.r.applicable() => badge(ui, "Attribution", INK, ICE),
@@ -10,6 +13,10 @@ pub(super) fn badge_for(ui: &mut Ui, a: &Answer) {
             if let Some(p) = r.review.as_ref().and_then(|v| v.possibility.as_ref()) {
                 badge(ui, &format!("{:?}", p.status), INK, ICE);
             }
+        }
+        Answer::Cohort(_) | Answer::Capacity(_) => {
+            ui.label(small("Current"));
+            verdict(ui, total(a));
         }
         _ => verdict(ui, total(a)),
     }
@@ -44,12 +51,29 @@ fn inline(ui: &mut Ui, name: &str, v: &str) {
         ui.add(Label::new(mono(v)).wrap().selectable(true));
     });
 }
+
+fn interpretation(r: &direct::Report, requested: usize) -> (usize, Option<&direct::World>) {
+    let index = requested.min(r.worlds.len().saturating_sub(1));
+    (index, r.worlds.get(index))
+}
+
+fn legs(w: &direct::World) -> impl Iterator<Item = &direct::Trace> {
+    [&w.forward, &w.reverse].into_iter().chain(&w.sequence)
+}
+
+fn first_boundary(w: &direct::World) -> Option<(&direct::Trace, &direct::Frontier)> {
+    legs(w).find_map(|leg| leg.frontier.as_ref().map(|f| (leg, f)))
+}
+
 pub(super) fn translated(ui: &mut Ui, r: &direct::Report, world: &mut usize) {
     fact(
         ui,
         "Connection",
         format!("{} / {}", r.session, r.generation),
     );
+    if r.worlds.len() > 1 {
+        ui.label(small("The headline and checks below cover all interpretations. Reached shows one possible endpoint. Select an interpretation to follow its trace."));
+    }
     let mut values = vec![("Packet pair", r.packet)];
     if let Some(v) = r.establishment {
         values.push(("Handshake", v));
@@ -81,29 +105,31 @@ pub(super) fn translated(ui: &mut Ui, r: &direct::Report, world: &mut usize) {
         }
     });
     ui.add_space(10.);
-    *world = (*world).min(r.worlds.len().saturating_sub(1));
-    if r.worlds.len() > 1 {
-        ComboBox::from_id_salt("direct_world")
-            .selected_text(format!(
-                "Interpretation {} of {}",
-                *world + 1,
-                r.worlds.len()
-            ))
-            .show_ui(ui, |ui| {
-                for (idx, w) in r.worlds.iter().enumerate() {
-                    ui.selectable_value(
-                        world,
-                        idx,
-                        format!("{} · {}", idx + 1, w.decision.label()),
-                    );
-                }
-            });
+    // The inspector has already drawn this frame. Keep its selection for the
+    // trace too, then paint both panels together if the user changes it.
+    let (index, selected) = interpretation(r, *world);
+    *world = index;
+    if r.worlds.len() > 1
+        && let Some(i) = menus::choose(
+            ui,
+            "direct_world",
+            100.,
+            format!("Interpretation {} of {}", *world + 1, r.worlds.len()),
+            r.worlds.len(),
+            Some(*world),
+            |i| format!("{} · {}", i + 1, r.worlds[i].decision.label()),
+        )
+    {
+        *world = i;
     }
-    if let Some(w) = r.worlds.get(*world) {
+    if *world != index {
+        ui.ctx().request_repaint();
+    }
+    if let Some(w) = selected {
         for (key, v) in &w.choices {
             fact(ui, key, v.to_string());
         }
-        for leg in [&w.forward, &w.reverse].into_iter().chain(&w.sequence) {
+        for leg in legs(w) {
             ui.add_space(8.);
             card().show(ui, |ui| {
                 fill(ui);
@@ -148,7 +174,7 @@ pub(super) fn translated(ui: &mut Ui, r: &direct::Report, world: &mut usize) {
                     egui::CollapsingHeader::new(format!("{}   {}  ·  {}", i + 1, s.stage, action))
                         .id_salt((
                             "direct",
-                            *world,
+                            index,
                             leg.direction == direct::Direction::Forward,
                             leg.phase as u8,
                             i,
@@ -174,6 +200,9 @@ pub(super) fn translated(ui: &mut Ui, r: &direct::Report, world: &mut usize) {
                 }
             });
         }
+    }
+    if r.worlds.len() > 1 && !r.next_steps.is_empty() {
+        label(ui, "NEXT EVIDENCE ACROSS ALL INTERPRETATIONS");
     }
     for n in &r.next_steps {
         ui.label(body(n));
@@ -526,12 +555,15 @@ pub(super) fn result(ui: &mut Ui, a: &assessment::Report) {
 }
 
 pub(super) fn cohort(ui: &mut Ui, c: &twin_explain::cohort::Report) {
+    ui.label(body("Current checks every placement the installed selector could allow. Each needs its selected paths, enough slots, guest denial, X isolation and any named controls."));
+    ui.label(body("Prescribed also requires working paths through both A and B, even if the selector skips one."));
+    ui.add_space(5.);
     outcomes(
         ui,
         &[
+            ("Prescribed", c.prescribed),
             ("All selected deliveries", c.delivery),
             ("Independent controls", c.controls),
-            ("Both branches required", c.prescribed),
         ],
     );
     fact(
@@ -695,27 +727,47 @@ pub(super) fn selection(ui: &mut Ui, q: &history::selection::Analysis) {
         fact(ui, "Possible identities", names(&v.eligible.possible));
     }
 }
-pub(super) fn focus(ui: &mut Ui, a: &Answer) {
+pub(super) fn focus(ui: &mut Ui, a: &Answer, world: usize) {
     match a {
         Answer::Direct(r) => {
-            label(ui, "RETURN STATE");
+            label(ui, "SELECTED TRACE");
             fact(ui, "Session", &r.session);
             fact(ui, "Generation", r.generation.to_string());
-            fact(ui, "Interpretations", r.worlds.len().to_string());
-            if let Some(f) = r
-                .worlds
-                .iter()
-                .flat_map(|w| [&w.forward, &w.reverse].into_iter().chain(&w.sequence))
-                .find_map(|s| s.frontier.as_ref())
-            {
+            let (index, selected) = interpretation(r, world);
+            let Some(w) = selected else {
+                ui.label(small("No interpretation is available."));
+                return;
+            };
+            fact(
+                ui,
+                "Interpretation",
+                format!("{} of {}", index + 1, r.worlds.len()),
+            );
+            outcome(ui, "This interpretation", w.decision);
+            for (key, value) in &w.choices {
+                inline(ui, key, &value.to_string());
+            }
+            fact(ui, "Knowledge cutoff", format!("{} UTC", clock(r.cutoff)));
+            if let Some((leg, f)) = first_boundary(w) {
                 label(ui, "FIRST OPEN OR STOPPED STEP");
+                fact(
+                    ui,
+                    "Packet",
+                    format!("{:?} · {:?}", leg.direction, leg.phase),
+                );
+                fact(ui, "Modeled time", format!("{} UTC", clock(leg.at)));
                 inline(ui, "Stage", &f.stage);
                 ui.label(body(&f.reason));
                 ui.label(small(&f.next));
             } else {
                 ui.label(small(
-                    "Open a translation step to compare the original and restored sockets.",
+                    "This interpretation has no open or stopped packet step.",
                 ));
+            }
+            if let Some(proof) = &w.control_proof {
+                outcome(ui, "Required control", proof.verdict);
+                inline(ui, "Rule", &proof.requirement.rule);
+                ui.label(small(&proof.reason));
             }
         }
         Answer::Cohort(r) => {

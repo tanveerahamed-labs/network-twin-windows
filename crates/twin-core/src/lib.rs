@@ -3,6 +3,7 @@
 
 pub mod columns;
 pub mod exercise;
+pub mod framing;
 pub mod query;
 pub mod reason;
 pub mod wire;

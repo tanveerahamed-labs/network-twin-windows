@@ -55,6 +55,10 @@ pub struct Review {
     view: Inspection,
 }
 impl Review {
+    pub(crate) fn checked_package(&self) -> Result<(Checked<'_>, &crate::training::PackageProof)> {
+        Ok((self.disclose()?, &self.session.package))
+    }
+
     pub fn disclose(&self) -> Result<Checked<'_>> {
         self.session
             .check()
