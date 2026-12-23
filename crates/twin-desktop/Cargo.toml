@@ -10,6 +10,7 @@ name = "NetworkTwin"
 path = "src/main.rs"
 
 [dependencies]
+twin-extend.workspace = true
 twin-compare.workspace = true
 twin-explain.workspace=true
 serde_json.workspace=true
@@ -22,4 +23,5 @@ rfd = { version = "=0.15.4", default-features = false }
 
 
 [features]
+paired-actions = []
 capture = ["dep:image"]

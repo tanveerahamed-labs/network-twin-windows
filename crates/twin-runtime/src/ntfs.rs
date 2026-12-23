@@ -51,6 +51,14 @@ pub(super) fn publish_new(
     target: &Path,
     prepare: impl FnOnce(&std::fs::File) -> Result<()>,
 ) -> Result<()> {
+    publish_exclusive(scratch, target, prepare).map(|_| ())
+}
+/// Distinguish a new file from a collision. A losing writer owns no final path.
+pub(super) fn publish_exclusive(
+    scratch: &Path,
+    target: &Path,
+    prepare: impl FnOnce(&std::fs::File) -> Result<()>,
+) -> Result<bool> {
     use std::{
         fs::OpenOptions,
         mem::{offset_of, size_of, size_of_val},
@@ -127,7 +135,7 @@ pub(super) fn publish_new(
         Err(e.into())
     });
     if matches!(result, Ok(true)) {
-        return Ok(());
+        return Ok(true);
     }
     // SAFETY: only the still-exclusive, freshly created, unpublished file
     // is marked for deletion. Never unlink a path discovered by name.
@@ -149,5 +157,5 @@ pub(super) fn publish_new(
             Ok(_) => Err(cleanup.into()),
         };
     }
-    result.map(|_| ())
+    result
 }

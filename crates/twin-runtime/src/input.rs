@@ -150,6 +150,26 @@ impl Dir {
         self.file_handle(name, true)
     }
     fn file_handle(&self, name: &str, database: bool) -> Result<File> {
+        let file = self.local_file(name, database)?;
+        #[cfg(windows)]
+        super::ntfs::single_stream(&self.path.join(name))?;
+        Ok(file)
+    }
+
+    /// Output protection only. A downloaded document can have a Zone.Identifier
+    /// stream. Check just the primary stream for a known header. No bytes or
+    /// handles escape, and every evidence open still requires a single stream.
+    pub(crate) fn has_storage_marker(&self, name: &str, prefix: &[u8]) -> Result<bool> {
+        ensure!((1..=128).contains(&prefix.len()), "invalid marker length");
+        let mut bytes = Vec::with_capacity(prefix.len());
+        self.local_file(name, false)?
+            .take(prefix.len() as u64)
+            .read_to_end(&mut bytes)?;
+        Ok(bytes == prefix)
+    }
+
+    // Shared local identity checks. Only file_handle may expose a file.
+    fn local_file(&self, name: &str, database: bool) -> Result<File> {
         #[cfg(not(windows))]
         let _ = database;
         ensure!(
@@ -183,7 +203,6 @@ impl Dir {
                 stat.file_attributes() & 0x441400 == 0 && stat.number_of_links() == 1,
                 "aliases and remote files are not permitted"
             );
-            super::ntfs::single_stream(&path)?;
         }
         #[cfg(unix)]
         {

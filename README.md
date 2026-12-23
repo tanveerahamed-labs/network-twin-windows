@@ -1,6 +1,14 @@
-# Network Twin · S3 Local R6
+# Network Twin · S4 Local R2
 
-Start with the [current app guide](R6_START.md). It covers phased inventory, actual local slot transitions, typed workbook identity, time windows and stopping points in a synthetic forwarding model. Review tools and the three existing workspaces are part of one Windows application.
+Start with [S4 Extend](S4_START.md) and [current build checks](VALIDATION.md). The native Windows app and CLI run eleven deterministic studies. They use generated examples or local training files. The app contacts no devices. Only the explicitly named synthetic formats are supported.
+
+S3 Local R6 and the earlier S2 and S1 workflows are accessible from the S4 desktop. The prior guide below describes those earlier workspaces. Use **S3 Compare** to enter them. The separately delivered S3 Local R6 package remains the baseline.
+
+---
+
+# Historical reference · S3 Local R6
+
+For S3, use the [R6 guide](R6_START.md). It covers phased inventory, actual local slot transitions, typed workbook identity, time windows and stopping points in a synthetic forwarding model. Review tools and the three existing workspaces are part of one Windows application.
 
 ## S3 Compare
 

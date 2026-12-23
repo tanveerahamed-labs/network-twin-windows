@@ -12,7 +12,7 @@ use std::{
 fn sum(p: &Path) -> Result<String> {
     Ok(hex::encode(Sha256::digest(fs::read(p)?)))
 }
-fn stage(dir: &Path, engine: &Path, wasm: &Path) -> Result<PathBuf> {
+fn stage(dir: &Path, engine: &Path, wasm: &Path, extension: &Path) -> Result<PathBuf> {
     let ext = env::consts::EXE_SUFFIX;
     let bin = dir.join("debug");
     let mut contents = vec![
@@ -23,6 +23,7 @@ fn stage(dir: &Path, engine: &Path, wasm: &Path) -> Result<PathBuf> {
         ),
         (format!("twin-worker{ext}"), engine.to_owned()),
         ("orders-reader.wasm".to_owned(), wasm.to_owned()),
+        ("extend-reader.wasm".to_owned(), extension.to_owned()),
     ];
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -62,10 +63,18 @@ fn stage(dir: &Path, engine: &Path, wasm: &Path) -> Result<PathBuf> {
         fs::create_dir(&parent)?
     }
     ensure!(!parent.is_symlink(), "unexpected link");
-    let pair = parent.join(hex::encode(hash.finalize()));
-    if !pair.try_exists()? {
-        fs::create_dir(&pair)?
-    }
+    let final_dir = parent.join(hex::encode(hash.finalize()));
+    let fresh = !final_dir.try_exists()?;
+    let pair = if fresh {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let folder = parent.join(format!(".pair-{}-{stamp}.part", std::process::id()));
+        fs::create_dir(&folder)?;
+        folder
+    } else {
+        final_dir.clone()
+    };
     ensure!(
         !pair.is_symlink() && pair.is_dir(),
         "unexpected pair destination"
@@ -76,7 +85,7 @@ fn stage(dir: &Path, engine: &Path, wasm: &Path) -> Result<PathBuf> {
         while let Some(part) = parts.next() {
             to.push(part);
             if parts.peek().is_some() {
-                if !to.try_exists()? {
+                if fresh && !to.try_exists()? {
                     fs::create_dir(&to)?;
                 }
                 ensure!(
@@ -88,7 +97,7 @@ fn stage(dir: &Path, engine: &Path, wasm: &Path) -> Result<PathBuf> {
             }
         }
         ensure!(!to.is_symlink(), "unexpected staged link");
-        if !to.try_exists()? {
+        if fresh {
             let mut out = fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
@@ -98,9 +107,16 @@ fn stage(dir: &Path, engine: &Path, wasm: &Path) -> Result<PathBuf> {
         }
         ensure!(sum(&to)? == sum(&f)?, "existing local pair differs");
     }
-    Ok(pair)
+    if fresh {
+        ensure!(
+            !final_dir.try_exists()?,
+            "another complete pair appeared, recheck it"
+        );
+        fs::rename(&pair, &final_dir)?;
+    }
+    Ok(final_dir)
 }
-fn cargo(args: &[&str], pins: Option<(&str, &str)>) -> Result<()> {
+fn cargo(args: &[&str], pins: Option<(&str, &str, &str)>) -> Result<()> {
     let mut c = Command::new(env::var_os("CARGO").context("launch through cargo")?);
     if cfg!(all(windows, target_env = "gnu")) {
         c.env("LIBRARY_PATH", r"C:\Windows\System32");
@@ -109,9 +125,10 @@ fn cargo(args: &[&str], pins: Option<(&str, &str)>) -> Result<()> {
         .env("CARGO_NET_OFFLINE", "true")
         .env("CARGO_BUILD_JOBS", "1")
         .env("RUST_TEST_THREADS", "1");
-    if let Some((worker, module)) = pins {
+    if let Some((worker, module, extension)) = pins {
         c.env("TWIN_WORKER_PIN", worker)
-            .env("TWIN_MODULE_PIN", module);
+            .env("TWIN_MODULE_PIN", module)
+            .env("TWIN_EXTEND_PIN", extension);
     }
     ensure!(c.status()?.success(), "failed {args:?}");
     Ok(())
@@ -155,6 +172,8 @@ fn main() -> Result<()> {
             "wasm32-unknown-unknown",
             "-p",
             "twin-reader",
+            "-p",
+            "twin-extend",
         ],
         None,
     )?;
@@ -167,7 +186,13 @@ fn main() -> Result<()> {
     let engine = out.join(format!("twin-worker{}", env::consts::EXE_SUFFIX));
     let a = sum(&engine)?;
     let b = sum(&wasm)?;
-    let pinned = Some((a.as_str(), b.as_str()));
+    let module = dir.join("wasm32-unknown-unknown/reader/twin_extend.wasm");
+    ensure!(
+        wasm.metadata()?.len() <= 8 * 1024 * 1024 && module.metadata()?.len() <= 8 * 1024 * 1024,
+        "module size limit"
+    );
+    let e = sum(&module)?;
+    let pinned = Some((a.as_str(), b.as_str(), e.as_str()));
 
     if intent == "lint" {
         cargo(
@@ -189,6 +214,8 @@ fn main() -> Result<()> {
                 "clippy",
                 "-p",
                 "twin-reader",
+                "-p",
+                "twin-extend",
                 "--target",
                 "wasm32-unknown-unknown",
                 "--offline",
@@ -216,7 +243,7 @@ fn main() -> Result<()> {
             args.extend(["--features", "twin-desktop/capture"])
         }
         cargo(&args, pinned)?;
-        let pair = stage(&dir, &engine, &wasm)?;
+        let pair = stage(&dir, &engine, &wasm, &module)?;
         println!("PAIR={}", pair.display());
         if intent == "test" {
             let mut tests = Command::new(env::var_os("CARGO").context("launch through cargo")?);
@@ -227,6 +254,7 @@ fn main() -> Result<()> {
                 .env("TWIN_PAIR", &pair)
                 .env("TWIN_WORKER_PIN", &a)
                 .env("TWIN_MODULE_PIN", &b)
+                .env("TWIN_EXTEND_PIN", &e)
                 .env("RUST_TEST_THREADS", "1")
                 .env("CARGO_BUILD_JOBS", "1")
                 .args([
@@ -240,6 +268,6 @@ fn main() -> Result<()> {
             ensure!(tests.status()?.success(), "test gate failed");
         }
     }
-    println!("Worker {a}\nModule {b}");
+    println!("Worker {a}\nModule {b}\nExtension {e}");
     Ok(())
 }

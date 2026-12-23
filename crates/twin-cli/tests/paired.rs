@@ -14,6 +14,8 @@ mod boundaries;
 mod handovers;
 #[path = "paired/history.rs"]
 mod history;
+#[path = "paired/preservation.rs"]
+mod preservation;
 #[path = "paired/tools.rs"]
 mod tools;
 static NUMBER: AtomicU64 = AtomicU64::new(0);

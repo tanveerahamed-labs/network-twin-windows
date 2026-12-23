@@ -22,6 +22,7 @@ enum Pane {
 }
 pub(super) enum Route {
     Stay,
+    Extend,
     Explain,
     Evidence,
 }
@@ -456,6 +457,9 @@ impl Workspace {
                 self.open_tools(ui.ctx())
             }
             ui.label(caption("OTHER WORKSPACES").color(LIGHT));
+            if nav_height(ui, "S4   Extend", false, 29.).clicked() {
+                route = Route::Extend;
+            }
             if nav_height(ui, "S2   Explain", false, 29.).clicked() {
                 route = Route::Explain;
             }
@@ -1129,7 +1133,7 @@ impl Workspace {
             assert_eq!(
                 dir.parent(),
                 Some(std::path::Path::new(
-                    r"C:\NetworkTwin\Private\S3\R6\validation"
+                    r"C:\NetworkTwin\Private\S4\G1\validation"
                 ))
             );
             let pixels = screen

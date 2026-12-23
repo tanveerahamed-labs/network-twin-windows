@@ -5,7 +5,7 @@ use eframe::egui::{Event, ViewportCommand};
 use image::ImageEncoder;
 use std::fs::File;
 
-const TEST_ROOT: &str = r"C:\NetworkTwin\Private\S3\R6";
+const TEST_ROOT: &str = r"C:\NetworkTwin\Private\S4\G1";
 pub(super) struct Probe {
     action: String,
     folder: PathBuf,

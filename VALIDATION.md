@@ -1,4 +1,35 @@
-# S3 Local R6 engineering notes
+# S4 Local R2 engineering notes
+
+R2 is based on the first verified S4 source inventory, identified by S4-PARENT-SOURCE.sha256. The original S4 added a Rust study library, an offline WebAssembly module and a native workspace to the verified S3 Local R6 inventory. S3 remains available as a separately identified baseline. Installed examples, both module files, the worker, desktop and CLI form one set. A new Extend reader has its own hash and cannot replace the Orders module.
+
+## Input and storage checks
+
+The public assessment path starts with the file reader. It validates explicit endpoint addresses before applying scope and eligibility rules. Preserve the original raw input and its byte offsets. Code using a directly constructed Rust workload without file intake has an additional conservative check. An unfit in-memory endpoint never contributes capacity. Those low-level checks are separate from validation of supplied files.
+
+The reader binds the rules and the exact module to each save. Verify the checksum, origin metadata and rule version before treating a record as current. A complete but incompatible record requires its original reader. The raw input may be separately assessed under the current rules. The deployment is local and unsigned.
+
+## Reproduce S4 on the prepared Windows host
+
+Use the existing x64 GNU Rust 1.100.1 toolchain and its wasm32-unknown-unknown target. Use a fresh target directory on C for each checkout, a separate local temporary folder, the populated local Cargo cache, and the Windows user’s actual LocalAppData Packages directory. The isolated worker requires a working Windows AppContainer. Earlier intake workflows also require the prepared private C-drive S4 attempts folder and the inherited local fixtures and training ledger for those exercises. Preserve all previous saved records. No external package fetch is part of this procedure.
+
+Run from the workspace root.
+
+    cargo fmt --all -- --check
+    cargo run --locked --offline -p xtask -- lint
+    cargo run --locked --offline -p xtask -- build
+    cargo run --locked --offline -p xtask -- capture
+    cargo run --locked --offline -p xtask -- test
+    cargo run --locked --offline -p xtask -- build
+
+Use the ordinary **PAIR** emitted by build. The test invocation runs the workspace with real CLI pairs. The second build must reproduce the ordinary pair. Capture creates an instrumented desktop for local verification. It is excluded from distribution. Test-only desktop actions use the opt-in paired-actions feature, the three exact module and worker pins, and an isolated copy of the test executable beside those paired files. See the local verification bundle for the staging procedure.
+
+The independent tests, private authority records and grade keys are outside the product source. Current S4 inputs, admission limits and stable finding IDs are described in the profile guides. Review guides stored in the source are under qa/extend and their packaged counterparts are under profiles. For a saved case, the parent link is a detached reference. Verify the parent and the transformation separately before relying on it. The package does not assert a trusted acquisition time, real device origin, disaster recovery or a complete environment census.
+
+The desktop and CLI are two consumers of a single deterministic engine. A worker-count option controls bounded verification of source ranges. Each review sends a single file through the guest. Comparing user interfaces or repeating that same reader cannot establish independent device truth. Consult the separately issued verification report for every measured outcome and open boundary.
+
+---
+
+# Historical engineering notes · S3 Local R6
 
 ## Reproduce the local build
 

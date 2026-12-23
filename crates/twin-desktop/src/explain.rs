@@ -1422,7 +1422,7 @@ impl Check {
             let dir = std::env::current_dir().unwrap();
             assert!(
                 dir.parent()
-                    .is_some_and(|p| p == Path::new(r"C:\NetworkTwin\Private\S3\R6\validation"))
+                    .is_some_and(|p| p == Path::new(r"C:\NetworkTwin\Private\S4\G1\validation"))
             );
             let pixels = screen
                 .pixels

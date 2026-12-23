@@ -25,6 +25,7 @@ use twin_runtime::{
 mod capture;
 mod compare;
 mod explain;
+mod extend;
 mod menus;
 mod paint;
 mod plain;
@@ -354,6 +355,8 @@ struct App {
     viewer: verified::Viewer,
     desk: explain::Desk,
     comparison: compare::Workspace,
+    extension: extend::Workspace,
+    extending: bool,
     plain: Option<plain::Plain>,
     page: Page,
     applied: Option<Draft>,
@@ -394,6 +397,8 @@ impl App {
             viewer: verified::Viewer::new(limited),
             desk: explain::Desk::new(),
             comparison: compare::Workspace::new(),
+            extension: extend::Workspace::new(),
+            extending: false,
             plain: None,
             page: Page::Inspect,
             applied: None,
@@ -498,8 +503,12 @@ impl App {
                 || (cfg!(feature = "capture") && std::env::var_os("S3_TOOL_VIEW").is_some())
             {
                 a.comparison.open_tools(&cc.egui_ctx);
-            } else {
+            } else if std::env::args_os().skip(1).any(|a| a == "--compare")
+                || (cfg!(feature = "capture") && std::env::var_os("S3_VIEW").is_some())
+            {
                 a.comparison.enter(&cc.egui_ctx);
+            } else {
+                a.extending = true;
             }
         }
         a
@@ -1899,8 +1908,16 @@ impl eframe::App for App {
         self.poll(ctx);
         #[cfg(feature = "capture")]
         self.verify_capture_route();
+        if self.extending {
+            if self.extension.show(ctx) {
+                self.extending = false;
+                self.comparison.enter(ctx);
+            }
+            return;
+        }
         if self.comparison.active {
             match self.comparison.show(ctx) {
+                compare::Route::Extend => self.extending = true,
                 compare::Route::Stay => {}
                 compare::Route::Explain => self.desk.enter(ctx),
                 compare::Route::Evidence => {
@@ -2128,6 +2145,7 @@ fn main() -> eframe::Result {
         || std::env::var_os("S2_VIEW").is_some()
         || std::env::var_os("S3_VIEW").is_some()
         || std::env::var_os("S3_TOOL_VIEW").is_some()
+        || std::env::var_os("S4_VIEW").is_some()
     {
         viewport
             .with_active(false)

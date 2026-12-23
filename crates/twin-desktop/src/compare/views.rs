@@ -592,7 +592,7 @@ impl Workspace {
                 if let Some(p) = &r.projection {
                     ledger_view(ui, p)
                 } else if let Some(total) = r.membership_total {
-                    membership_count(ui, total);
+                    membership_count(ui, total, true);
                 } else {
                     ui.label(body("No complete authorized projection is available."));
                 }
@@ -1882,7 +1882,7 @@ pub(super) fn secondary(ui: &mut Ui, v: &EventResult) {
                 if let Some(v)=r.decision{verdict(ui,v);}else{ui.label(body("Only this permitted view was produced. The overall result is unavailable."));}
                 if let Some(t)=&r.ticket{detail(ui,"Local reference",t);}
                 if let Some(p)=&r.ledger{ledger_view(ui,p);}
-                if let Some(total)=r.membership_total {membership_count(ui,total);}
+                if let Some(total)=r.membership_total {membership_count(ui,total,false);}
                 if let Some(f)=&r.focus{
                     detail(ui,"Selected finding",&f.finding);
                     if let Some(e)=&f.element{detail(ui,"Selected element",e);}
@@ -1945,16 +1945,21 @@ pub(super) fn secondary(ui: &mut Ui, v: &EventResult) {
     });
 }
 
-fn membership_count(ui: &mut Ui, total: twin_compare::ledger::MembershipTotal) {
+fn membership_count(ui: &mut Ui, total: twin_compare::ledger::MembershipTotal, local: bool) {
     let label = if total.label.is_some() {
         "Permitted memberships"
     } else {
         "Derived count"
     };
     detail(ui, label, total.value.to_string());
-    ui.label(small(
-        "Only the count is shared. This view contains no original rows.",
-    ));
+    if local {
+        ui.label(headline("Private operator view", 13.).color(AMBER));
+        ui.label(small("Only the count goes to the recipient. This screen can show member IDs. Keep screenshots private."));
+    } else {
+        ui.label(small(
+            "This recipient result includes only the permitted count. Original rows are withheld.",
+        ));
+    }
 }
 fn ledger_view(ui: &mut Ui, view: &twin_compare::ledger::Projection) {
     detail(ui, "Audience", &view.audience);

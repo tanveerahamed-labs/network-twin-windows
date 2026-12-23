@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 mod audit;
 mod explain;
+mod extend;
 mod review;
 mod tools;
 use anyhow::{Context, Result, ensure};
@@ -14,7 +15,7 @@ use twin_runtime::{Draft, decode, exchange, input, store::Catalog};
 #[command(
     name = "twin",
     version,
-    about = "Local Network Twin | S1 Evidence, S2 Explain and S3 Compare",
+    about = "Local Network Twin | S1 Evidence, S2 Explain, S3 Compare and S4 Extend",
     after_help = "Examples: twin demo --case 1  |  twin inspect examples/orders --training  |  twin demo --limited --json"
 )]
 struct Options {
@@ -61,6 +62,8 @@ impl From<Shape> for Form {
 }
 #[derive(Subcommand)]
 enum Action {
+    /// Review synthetic evidence and replay a saved local S4 study.
+    Extend(Box<extend::Extend>),
     /// Inspect saved selections, schedules, asset sheets, time windows, trust and path evidence locally.
     Tools(Box<tools::Tools>),
     /// Run or reopen an offline S2 explanation.
@@ -259,6 +262,7 @@ fn ledger(d: &Inputs) {
 fn run(options: Options) -> Result<()> {
     let cancel = twin_runtime::cli_cancel()?;
     let (draft, saving) = match options.command {
+        Action::Extend(args) => return args.execute(options.json, cancel),
         Action::Tools(args) => return args.run(cancel),
         Action::Explain(args) => return explain::execute(args, options.json, cancel),
         Action::Review(args) => return review::execute(*args, options.json, cancel),
@@ -675,6 +679,10 @@ fn run(options: Options) -> Result<()> {
 fn main() -> std::process::ExitCode {
     match run(Options::parse()) {
         Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(err) if err.is::<twin_extend::Rejected>() => {
+            eprintln!("S4 input rejected: {err}");
+            std::process::ExitCode::from(3)
+        }
         Err(err) => {
             eprintln!("Inspection held: {err:#}");
             std::process::ExitCode::FAILURE

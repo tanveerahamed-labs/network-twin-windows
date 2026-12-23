@@ -76,7 +76,7 @@ fn staging(n: &str) -> bool {
         .and_then(|x| x.split_once('-'))
         .is_some_and(|(pid, tick)| pid.parse::<u32>().is_ok() && tick.parse::<u128>().is_ok())
 }
-fn outside_staging(path: &Path) -> Result<()> {
+pub(crate) fn outside_staging(path: &Path) -> Result<()> {
     for part in path.ancestors().filter_map(Path::file_name) {
         if let Some(name) = part.to_str() {
             ensure!(
@@ -87,19 +87,141 @@ fn outside_staging(path: &Path) -> Result<()> {
     }
     Ok(())
 }
-/// An extra file makes a four-file review or an entire revision unreadable.
-/// Apply the same rule to every S3 export, including a different study's output.
+// Recognize canonical headers only for preservation. Never use this test to
+// admit an archive or trust its contents. Its own reader still verifies it.
+fn marker(dir: &Dir, name: &str, prefix: &[u8]) -> Result<bool> {
+    // Unrelated short documents never need to be opened.
+    Ok(
+        dir.path.join(name).symlink_metadata()?.len() >= prefix.len() as u64
+            && dir.has_storage_marker(name, prefix)?,
+    )
+}
+
+fn recipient_folder(dir: &Dir) -> Result<bool> {
+    let receipt = regular(dir, "receipt.json")?;
+    let report = regular(dir, "report.json")?;
+    if receipt && report {
+        // Reserve the exact two-file shape even if neither member decodes.
+        // A workbook beside both files is also strong evidence of a handover.
+        let entries = dir
+            .path
+            .read_dir()?
+            .take(3)
+            .collect::<std::io::Result<Vec<_>>>()?;
+        if entries.len() <= 2 || regular(dir, "sockets.xlsx")? {
+            return Ok(true);
+        }
+    }
+    // Extra entries or a missing counterpart already break verification.
+    // Either surviving header still identifies a private delivery.
+    Ok(
+        (receipt && marker(dir, "receipt.json", br#"{"delivery_ref":""#)?)
+            || (report && marker(dir, "report.json", br#"{"format":"orders-handoff/"#)?),
+    )
+}
+
+fn revision_member(dir: &Dir) -> Result<bool> {
+    let record = regular(dir, "record.json")?;
+    let source = regular(dir, "source.json")?;
+    let result = regular(dir, "result.json")?;
+    // Keep damaged revisions recognizable even after one member is lost.
+    Ok((source && result)
+        || (record
+            && (source
+                || result
+                || regular(dir, "assets.xlsx")?
+                || marker(
+                    dir,
+                    "record.json",
+                    br#"{"format":"network-twin/local-revision/"#,
+                )?)))
+}
+
+fn regular(dir: &Dir, name: &str) -> Result<bool> {
+    match dir.path.join(name).symlink_metadata() {
+        Ok(meta) => Ok(meta.is_file()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e.into()),
+    }
+}
+
+// Both the signed recipient and unsigned comparison reader require the
+// complete inventory. Intake has no projection, Original also has objects.
+fn transfer(dir: &Dir) -> Result<bool> {
+    // A damaged manifest does not make the signed recipient folder writable.
+    if regular(dir, "manifest.sig")? && marker(dir, "manifest.sig", &[0xd2, 0x84])? {
+        return Ok(true);
+    }
+    if !regular(dir, "manifest.cbor")? {
+        return Ok(false);
+    }
+    // Both wire::package and envelope::header require this exact CBOR
+    // prefix (15 keys, version [1, 0], Example, N, case pair). Preserve
+    // even a damaged or download-marked transfer. Only the actual reader
+    // may admit the manifest, signatures and payloads as evidence.
+    marker(
+        dir,
+        "manifest.cbor",
+        b"\xaf\x01\x82\x01\x00\x02\x67Example\x03\x61N\x04\x82",
+    )
+}
+
+/// A single extra entry can invalidate a saved folder. Check while the
+/// destination and its ancestors are held, before creating even a draft.
 fn outside_saved_review(dir: &Dir) -> Result<()> {
     outside_staging(&dir.path)?;
-    // The containing folder is already held open by the normal path checks.
-    // A single exported file named "review.json" is not a saved review.
-    let contains = |name: &str| -> Result<bool> {
-        match dir.path.join(name).symlink_metadata() {
-            Ok(meta) => Ok(meta.is_file()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
-            Err(e) => Err(e.into()),
-        }
-    };
+    let canonical = dir.path.canonicalize()?;
+    outside_staging(&canonical)?;
+    let contains = |name: &str| regular(dir, name);
+    if contains("receipt.json")? {
+        ensure!(
+            !(contains("capture.txt")?
+                && marker(
+                    dir,
+                    "receipt.json",
+                    format!(r#"{{"protocol":"{}","#, twin_core::TEXT_PROTOCOL).as_bytes()
+                )?),
+            "choose a destination outside a text archive"
+        );
+        ensure!(
+            !(contains("question.json")?
+                && contains("answer.json")?
+                && marker(dir, "receipt.json", br#"{"format":"local-explanation/1","#)?),
+            "choose a destination outside a saved explanation"
+        );
+    }
+    ensure!(
+        !(contains("lineage.json")?
+            && marker(
+                dir,
+                "lineage.json",
+                br#"{"format":"service-history-lineage","#
+            )?),
+        "choose a destination outside saved lineage"
+    );
+    // The T1 authority reader requires these four files and canonical
+    // detached COSE_Sign1 signatures (tag 18, four-element array).
+    ensure!(
+        !(contains("grant.json")?
+            && contains("source.json")?
+            && contains("grant.sig")?
+            && contains("source.sig")?
+            && marker(dir, "grant.sig", &[0xd2, 0x84])?
+            && marker(dir, "source.sig", &[0xd2, 0x84])?),
+        "choose a destination outside a training authority"
+    );
+    ensure!(!transfer(dir)?, "choose a destination outside a transfer");
+    if let Some(leaf) = canonical.file_name().and_then(|n| n.to_str())
+        && ["roles", "objects", "projection"]
+            .iter()
+            .any(|part| leaf.eq_ignore_ascii_case(part))
+        && let Some(parent) = dir.path.parent().filter(|p| p.file_name().is_some())
+    {
+        ensure!(
+            !transfer(&Dir::open(parent)?)?,
+            "choose a destination outside a transfer"
+        );
+    }
     ensure!(
         !(contains("review.json")?
             && contains("investigation.json")?
@@ -107,11 +229,41 @@ fn outside_saved_review(dir: &Dir) -> Result<()> {
             && contains("result.json")?),
         "choose a destination outside saved reviews"
     );
-    // A revision history has a root and one subdirectory per commit.
+    ensure!(
+        !(contains("record.json")? && contains("input.json")? && contains("report.json")?),
+        "choose a destination outside a saved evidence study"
+    );
+    ensure!(
+        !recipient_folder(dir)?,
+        "choose a destination outside a recipient handover"
+    );
+    if let Ok(names) = dir.names(6) {
+        ensure!(
+            names.is_empty()
+                || !names
+                    .iter()
+                    .all(|n| twin_core::Role::from_name(n).is_some()),
+            "choose a destination outside an Orders input folder"
+        );
+    }
+    // Only revision-NNNN children belong to a history. Do not probe an
+    // unrelated sibling while writing inside an ordinary working directory.
+    let revision = canonical
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|name| {
+            name.to_ascii_lowercase()
+                .strip_prefix("revision-")
+                .is_some_and(|n| n.len() == 4 && n.bytes().all(|b| b.is_ascii_digit()))
+        });
+    ensure!(
+        !(revision && revision_member(dir)?),
+        "choose a destination outside saved history"
+    );
     for parent in dir
         .path
         .ancestors()
-        .take(2)
+        .take(if revision { 2 } else { 1 })
         .take_while(|p| p.file_name().is_some())
     {
         let first = parent.join("revision-0001");
@@ -119,7 +271,7 @@ fn outside_saved_review(dir: &Dir) -> Result<()> {
             Ok(meta) if meta.is_dir() => {
                 let existing = Dir::open(&first)?;
                 ensure!(
-                    !existing.path.join("record.json").try_exists()?,
+                    !revision_member(&existing)?,
                     "choose a destination outside saved history"
                 );
             }
@@ -183,7 +335,7 @@ fn local_ref() -> Result<String> {
         NEXT.fetch_add(1, Ordering::Relaxed),
     ))
 }
-struct Temporary {
+pub(crate) struct Temporary {
     dir: Option<Dir>,
     saved: Vec<(String, String)>,
 }
@@ -194,9 +346,38 @@ impl std::ops::Deref for Temporary {
     }
 }
 impl Temporary {
-    fn write(&mut self, name: &str, bytes: &[u8]) -> Result<()> {
+    pub(crate) fn write(&mut self, name: &str, bytes: &[u8]) -> Result<()> {
+        // Never register a name as ours until our exclusive file was published.
+        // A failed prefix is removed via its still-held handle on Windows.
+        #[cfg(windows)]
+        {
+            use std::io::Seek;
+            let scratch = self.path.join(format!(
+                ".write-{}-{}.part",
+                std::process::id(),
+                self.saved.len()
+            ));
+            let target = self.path.join(name);
+            let done = crate::ntfs::publish_exclusive(&scratch, &target, |mut file| {
+                file.write_all(bytes)?;
+                file.sync_all()?;
+                file.rewind()?;
+                ensure!(
+                    input::read_pinned(file, bytes.len())? == bytes,
+                    "draft bytes differ"
+                );
+                Ok(())
+            })?;
+            ensure!(done, "an unowned destination already exists");
+        }
+        #[cfg(not(windows))]
+        put(self, name, bytes)?;
         self.saved.push((name.to_owned(), digest(bytes)));
-        put(self, name, bytes)
+        ensure!(
+            input::read_pinned(&self.open_file(name)?, bytes.len())? == bytes,
+            "staged content differs"
+        );
+        Ok(())
     }
 }
 impl Drop for Temporary {
@@ -219,7 +400,7 @@ impl Drop for Temporary {
         }
     }
 }
-fn stage<T>(
+pub(crate) fn stage<T>(
     folder: &Path,
     stop: &AtomicBool,
     work: impl FnOnce(&mut Temporary) -> Result<T>,

@@ -4,6 +4,7 @@ pub mod compare;
 mod envelope;
 pub mod exchange;
 pub mod explain;
+pub mod extend;
 pub mod installed_reader;
 mod intake;
 #[allow(unsafe_code)]
@@ -61,6 +62,9 @@ pub fn reader_digest() -> &'static str {
     option_env!("TWIN_MODULE_PIN").unwrap_or("unpaired")
 }
 pub(crate) fn worker_exchange(packet: Vec<u8>, cancel: &AtomicBool) -> Result<Vec<u8>> {
+    exchange_with(packet, cancel, false)
+}
+fn exchange_with(packet: Vec<u8>, cancel: &AtomicBool, extension: bool) -> Result<Vec<u8>> {
     let parent = env::current_exe()?
         .parent()
         .context("missing application folder")?
@@ -71,14 +75,17 @@ pub(crate) fn worker_exchange(packet: Vec<u8>, cancel: &AtomicBool) -> Result<Ve
         .open_file(&worker_name)
         .context("Paired worker missing. Use xtask to prepare the local distribution.")?;
     let expected = option_env!("TWIN_WORKER_PIN").context("Use xtask to build a paired worker")?;
-    let pin = option_env!("TWIN_MODULE_PIN").context("Use xtask to pair the isolated module")?;
+    let (name, pin) = if extension {
+        ("extend-reader.wasm", option_env!("TWIN_EXTEND_PIN"))
+    } else {
+        ("orders-reader.wasm", option_env!("TWIN_MODULE_PIN"))
+    };
+    let pin = pin.context("Use xtask to pair the isolated module")?;
     ensure!(
         digest(&input::read_pinned(&worker, 64 * 1024 * 1024)?) == expected,
         "worker integrity check failed"
     );
-    let guest = folder
-        .open_file("orders-reader.wasm")
-        .context("paired reader missing")?;
+    let guest = folder.open_file(name).context("paired reader missing")?;
     let wasm = input::read_pinned(&guest, 8 * 1024 * 1024)?;
     ensure!(digest(&wasm) == pin, "reader integrity check failed");
     let start = Instant::now();
