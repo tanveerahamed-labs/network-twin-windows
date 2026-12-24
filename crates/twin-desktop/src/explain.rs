@@ -461,7 +461,8 @@ impl Desk {
             emblem(ui);
             ui.label(headline("Network Twin", 17.).color(WHITE));
         });
-        ui.add_space(12.);
+        crate::accessibility::launcher(ui);
+        ui.add_space(4.);
         ui.label(caption("S2    /    EXPLAIN").color(MINT));
         let shown = self.current.as_ref().map(|d| d.document.study());
         ui.add_enabled_ui(self.pending.is_none(), |ui| {
@@ -1221,12 +1222,14 @@ impl Desk {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(small("Applied logical budget"));
                     let mut requested = r.budget;
-                    if ui
-                        .add_enabled(
+                    if crate::accessibility::named(
+                        ui.add_enabled(
                             self.pending.is_none(),
                             egui::DragValue::new(&mut requested).range(0..=4096),
-                        )
-                        .changed()
+                        ),
+                        "Computation budget",
+                    )
+                    .changed()
                     {
                         let original = self.limit;
                         self.limit = requested;
