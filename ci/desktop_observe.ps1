@@ -19,7 +19,7 @@ function Get-ModuleSha([string]$FilePath) {
 }
 function Write-View($record) { [Console]::WriteLine('VIEW '+($record|ConvertTo-Json -Depth 6 -Compress)) }
 Add-Type -AssemblyName UIAutomationTypes,UIAutomationClient,WindowsBase,System.Windows.Forms,System.Drawing
-Add-Type -TypeDefinition @'
+Add-Type -ReferencedAssemblies 'System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Forms.dll' -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 public static class TestWindow {
@@ -27,6 +27,33 @@ public static class TestWindow {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h,int cmd);
   [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
+  [DllImport("winmm.dll")] public static extern uint waveOutGetNumDevs();
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h,System.Text.StringBuilder text,int n);
+  [StructLayout(LayoutKind.Sequential)] struct Rect { public int x,y,r,b; }
+  [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out Rect r);
+  [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref System.Drawing.Point p);
+  public static string Title(IntPtr h){
+    var b=new System.Text.StringBuilder(512); GetWindowText(h,b,512);return b.ToString();
+  }
+  public static string Frame(IntPtr h) {
+    Rect rc;
+    var tl=new System.Drawing.Point(0,0);
+    if(GetForegroundWindow()!=h || !GetClientRect(h,out rc) || !ClientToScreen(h,ref tl))return "unavailable";
+    var box=System.Drawing.Rectangle.Intersect(new System.Drawing.Rectangle(tl.X,tl.Y,rc.r,rc.b),System.Windows.Forms.SystemInformation.VirtualScreen);
+    if(box.Width<16 || box.Height<16)return "empty";
+    using(var image=new System.Drawing.Bitmap(box.Width,box.Height)) {
+      using(var canvas=System.Drawing.Graphics.FromImage(image)) canvas.CopyFromScreen(box.Location,System.Drawing.Point.Empty,box.Size);
+      using(var hsh=System.Security.Cryptography.SHA256.Create()){
+        var colors=new System.Collections.Generic.HashSet<int>();
+        var samples=new System.Collections.Generic.List<byte>();
+        for(int y=0;y<box.Height;y+=5)for(int x=0;x<box.Width;x+=5){
+          var c=image.GetPixel(x,y);colors.Add(c.ToArgb());samples.Add(c.R);samples.Add(c.G);samples.Add(c.B);
+        }
+        return string.Format("{0}x{1}/{2}x{3}/{4}/{5}",rc.r,rc.b,box.Width,box.Height,colors.Count,
+             BitConverter.ToString(hsh.ComputeHash(samples.ToArray())).Replace("-","").ToLowerInvariant());
+      }
+    }
+  }
 }
 '@
 $exe=Join-Path $base 'NetworkTwin.exe'
@@ -57,9 +84,10 @@ try {
  $null=[TestWindow]::SetForegroundWindow($window)
  $node=[System.Windows.Automation.AutomationElement]::FromHandle($window)
  if($node.Current.ProcessId -ne $proc.Id){ throw 'Different app' }
+ $activation=$node
  $a=[Windows.Forms.SystemInformation]::VirtualScreen
  $screen=[ordered]@{mode=$env:NTW_MODE; status='window'; screen=@($a.Width,$a.Height)
-     name=$node.Current.Name; dpi=[TestWindow]::GetDpiForWindow($window)
+     name=$node.Current.Name; winTitle=[TestWindow]::Title($window); audioDevices=[TestWindow]::waveOutGetNumDevs(); dpi=[TestWindow]::GetDpiForWindow($window)
      active=([TestWindow]::GetForegroundWindow() -eq $window); session=$proc.SessionId
      renderer=@($proc.Modules|Where-Object { $_.ModuleName -in @('opengl32.dll','libgallium_wgl.dll') }|ForEach-Object {[ordered]@{name=$_.ModuleName;location=($_.FileName.StartsWith("$base\"));sha=(Get-ModuleSha $_.FileName)}})}
  Write-View $screen
@@ -72,6 +100,8 @@ try {
    if ($i -gt 0 -and [TestWindow]::GetForegroundWindow() -eq $window){
       [Windows.Forms.SendKeys]::SendWait($keys[$i]);Start-Sleep -Milliseconds 620
    }
+   $node=[Windows.Automation.AutomationElement]::FromHandle($window)
+   if($node.Current.ProcessId -ne $proc.Id){throw 'Unexpected UIA owner'}
    $nodes=@($node.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition))
    $texts=@()
    foreach ($elem in $nodes){
@@ -85,7 +115,14 @@ try {
      }catch [Windows.Automation.ElementNotAvailableException]{}
    }
    $focus=@($texts|Where-Object {$_.focus})
-   Write-View ([ordered]@{status='tree';mode=$env:NTW_MODE;iteration=$i;sent=$keys[$i];foreground=([TestWindow]::GetForegroundWindow() -eq $window);count=$texts.Count;focus=$focus;focusable=@($texts|Where-Object {$_.tab}).Count})
+   $cached=-1
+   try { $cached=$activation.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition).Count }catch{}
+   $realName=""
+   try{
+     $f=[Windows.Automation.AutomationElement]::FocusedElement
+     if($null -ne $f -and $f.Current.ProcessId -eq $proc.Id){$realName=[string]$f.Current.Name}
+   }catch{}
+   Write-View ([ordered]@{status='tree';cached=$cached;root=$node.Current.Name;frame=[TestWindow]::Frame($window);keyboard=$realName;mode=$env:NTW_MODE;iteration=$i;sent=$keys[$i];foreground=([TestWindow]::GetForegroundWindow() -eq $window);count=$texts.Count;focus=$focus;focusable=@($texts|Where-Object {$_.tab}).Count})
    if($i -eq 0 -or $i -ge 3) {
     for($j=0;$j -lt [Math]::Min(160,$texts.Count);$j+=12) {
        Write-View ([ordered]@{status='elements';mode=$env:NTW_MODE;iteration=$i;start=$j;elements=@($texts|Select-Object -Skip $j -First 12)})
