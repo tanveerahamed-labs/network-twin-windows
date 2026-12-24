@@ -33,6 +33,10 @@ def compare_bytes(key, left, right):
         elif groups and groups[-1][0]+groups[-1][1]==offset:
             groups[-1][1]+=1
         end=offset
+    temp_re = rb"(?i)rustc[A-Za-z0-9]{6}[\\/_]"
+    def markers(data):
+        return [len(re.findall(temp_re,data)),len(re.findall(rb"(?i)__head_[A-Za-z0-9_]*?rustc[A-Za-z0-9]{6}",data))]
+    q.report("TEMP",role=key,first=markers(a),second=markers(b))
     hints=[]
     for start, width in groups[:10]:
         neighborhood = a[max(start-70,0):start+70]
@@ -46,19 +50,24 @@ def compare_bytes(key, left, right):
 
 
 def objects(path):
-    return {p.name:q.sha(p) for p in (path/"debug"/"deps").iterdir()
-            if p.suffix in (".rlib",".rmeta",".dll",".exe") and p.is_file()}
+    return {p.relative_to(path).as_posix():q.sha(p) for p in path.rglob("*")
+            if p.suffix in (".rlib",".rmeta",".dll",".exe") and p.is_file()
+            and p.resolve()==p and "pairs" not in p.relative_to(path).parts}
 
 
 def main():
     q.initialize(("probe",))
     q.require(q.stage == "S1", "Use S1")
     q.set_build_time()
+    q.environment["CARGO_BUILD_BUILD_DIR"]=str(q.target)
     first_inputs=q.build_inputs()
     q.warm(first_inputs, "ordinary")
     first_dir, first_parts=q.package(q.xtask("build","build"),"first")
     q.verify_marker(first_parts,first_inputs)
+    for role in ("twin.exe","NetworkTwin.exe"):
+        q.report("INITIAL", role=role, **fingerprint(first_dir/role,q.root))
     old=objects(q.target)
+    q.report("INTERMEDIATE",files=len(old),libraries=sum(f.endswith(".rlib")for f in old))
     # Preserve only this job's newly built target. No files from the checkout move.
     kept=q.root/"first-output"
     q.require(q.root==Path("C:/ntw-S1-verified") and q.root.resolve()==q.root
