@@ -1,4 +1,4 @@
-//! Path handling stays outside the guest. This development build is C: only.
+//! Path handling stays outside the guest. Windows development paths stay on C:.
 use anyhow::{Context, Result, bail, ensure};
 use std::{
     fs::{self, File, OpenOptions},
@@ -119,6 +119,11 @@ impl Dir {
             path,
             _locks: locks,
         })
+    }
+    #[cfg(target_os = "linux")]
+    pub(crate) fn handle(&self) -> &File {
+        // open rejects roots and retains one file per normal component.
+        self._locks.last().expect("checked directory")
     }
     pub fn names(&self, max: usize) -> Result<Vec<String>> {
         let mut names = vec![];
@@ -351,4 +356,60 @@ pub fn stage_conversation(path: &Path) -> Result<Sources> {
         );
     }
     Ok(files)
+}
+
+/// A pre-existing Linux workspace. Check parents from the filesystem root
+/// down so no directory writable by another account controls the next lookup.
+#[cfg(target_os = "linux")]
+pub fn private_directory(path: &Path) -> Result<PathBuf> {
+    Ok(private_handle(path)?.path)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn private_handle(path: &Path) -> Result<Dir> {
+    use std::os::unix::fs::MetadataExt;
+    let text = path.to_str().context("private path must be UTF-8")?;
+    ensure!(
+        path.is_absolute()
+            && !text.contains(['\\', ':'])
+            && !text.chars().any(char::is_control)
+            && text[1..].split('/').all(|s| !matches!(s, "" | "." | "..")),
+        "expected an absolute, non-root private path without aliases"
+    );
+    let owner = rustix::process::geteuid().as_raw();
+    let mut current = PathBuf::from("/");
+    ensure!(
+        current.metadata()?.mode() & 0o022 == 0,
+        "unsafe filesystem root"
+    );
+    for part in path.components().skip(1) {
+        current.push(part);
+        let m = current
+            .symlink_metadata()
+            .context("private directory missing or inaccessible")?;
+        ensure!(
+            m.is_dir(),
+            "private path must contain only real directories"
+        );
+        if current == path {
+            ensure!(
+                m.uid() == owner && m.mode() & 0o7777 == 0o700,
+                "private directory must be owned by the current user with mode 0700"
+            );
+        } else {
+            ensure!(
+                (m.uid() == 0 || m.uid() == owner) && m.mode() & 0o022 == 0,
+                "unsafe private directory ancestor"
+            );
+        }
+    }
+    Dir::open(path)
+}
+
+/// Check the configured scratch base before creating any child.
+pub fn private_temp() -> PathBuf {
+    let path = std::env::temp_dir();
+    #[cfg(target_os = "linux")]
+    private_directory(&path).expect("set TMPDIR to a private scratch directory");
+    path
 }

@@ -30,7 +30,7 @@ pub(super) struct Viewer {
     limited_only: bool,
     reader: Audience,
     form: Form,
-    profile: PathBuf,
+    profile: Option<PathBuf>,
     bundle: Option<PathBuf>,
     authority: Option<PathBuf>,
     pending: Option<Pending>,
@@ -44,12 +44,35 @@ pub(super) fn base_dir() -> PathBuf {
         .and_then(|p| p.parent().map(Path::to_owned))
         .unwrap_or_default()
 }
+#[cfg(windows)]
 pub(super) fn profile() -> PathBuf {
     #[cfg(feature = "capture")]
     if std::env::var_os("S1_CAPTURE_CASE").is_some() {
         return std::env::current_dir().expect("QA working folder");
     }
     PathBuf::from(r"C:\NetworkTwin\Private\S1\R2\training-ledger")
+}
+pub(super) fn checked_profile(path: Option<&Path>) -> anyhow::Result<PathBuf> {
+    let path = path.ok_or_else(|| anyhow::anyhow!("select a private training profile"))?;
+    #[cfg(target_os = "linux")]
+    {
+        twin_runtime::input::private_directory(path)
+    }
+    #[cfg(windows)]
+    {
+        Ok(path.to_owned())
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = path;
+        anyhow::bail!("unsupported desktop platform")
+    }
+}
+
+#[cfg(not(windows))]
+pub(super) fn configured_profile() -> Option<PathBuf> {
+    let path = std::env::var_os("TWIN_PROFILE")?;
+    checked_profile(Some(Path::new(&path))).ok()
 }
 impl Viewer {
     pub(super) fn new(limited_only: bool) -> Self {
@@ -59,7 +82,10 @@ impl Viewer {
             limited_only,
             reader: Audience::Limited,
             form: Form::Derived,
-            profile: profile(),
+            #[cfg(windows)]
+            profile: Some(profile()),
+            #[cfg(not(windows))]
+            profile: configured_profile(),
             bundle: None,
             authority: None,
             pending: None,
@@ -68,7 +94,7 @@ impl Viewer {
             evidence: None,
         }
     }
-    pub(super) fn current_profile(&self) -> PathBuf {
+    pub(super) fn current_profile(&self) -> Option<PathBuf> {
         self.profile.clone()
     }
     pub(super) fn visible(&self) -> bool {
@@ -93,6 +119,12 @@ impl Viewer {
         self.choose = Some((what, false));
         ctx.request_repaint();
     }
+    fn select_account(&mut self, path: PathBuf) {
+        self.profile = checked_profile(Some(&path)).ok();
+        if self.profile.is_none() {
+            self.message = "Choose an existing, private profile directory owned by you (0700).";
+        }
+    }
     fn service_picker(&mut self, ctx: &Context) {
         if let Some((what, presented)) = self.choose.take() {
             // The previous frame may already contain results. Submit a complete
@@ -104,7 +136,7 @@ impl Viewer {
             }
             if let Some(p) = picker().pick_folder() {
                 match what {
-                    Choose::Account => self.profile = p,
+                    Choose::Account => self.select_account(p),
                     Choose::Authority => self.authority = Some(p),
                     Choose::Bundle => self.bundle = Some(p),
                 }
@@ -125,17 +157,19 @@ impl Viewer {
         let form = self.form;
         let paint = ctx.clone();
         std::thread::spawn(move || {
-            let result = replay::verify(
-                replay::Request {
-                    bundle: &bundle,
-                    authority: &authority,
-                    profile: &profile,
-                    scope,
-                    form,
-                    workers: 4,
-                },
-                &flag,
-            );
+            let result = checked_profile(profile.as_deref()).and_then(|profile| {
+                replay::verify(
+                    replay::Request {
+                        bundle: &bundle,
+                        authority: &authority,
+                        profile: &profile,
+                        scope,
+                        form,
+                        workers: 4,
+                    },
+                    &flag,
+                )
+            });
             let _ = tx.send(result);
             paint.request_repaint();
         });
@@ -229,7 +263,12 @@ impl Viewer {
         ui.label(small("The clock and withdrawal record stays outside the transfer.").color(LIGHT));
         ui.add_space(6.);
         if nav(ui, "Choose profile folder…", false)
-            .on_hover_text(self.profile.display().to_string())
+            .on_hover_text(
+                self.profile
+                    .as_ref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_else(|| "No valid private profile".into()),
+            )
             .clicked()
         {
             self.pick(Choose::Account, ui.ctx());
@@ -553,4 +592,35 @@ impl Viewer {
     pub(super) fn qa_ready(&self) -> bool {
         self.pending.is_none() && self.review.is_some()
     }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn diagnostic_account_rechecks_each_selection_before_use() {
+    use std::{
+        fs,
+        os::unix::fs::{PermissionsExt, symlink},
+    };
+    let path = twin_runtime::input::private_temp().join(format!("account-{}", std::process::id()));
+    assert!(checked_profile(None).is_err());
+    assert!(checked_profile(Some(Path::new(""))).is_err());
+    assert!(checked_profile(Some(&path)).is_err());
+    fs::create_dir(&path).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+    let mut viewer = Viewer::new(false);
+    viewer.select_account(path.clone());
+    assert_eq!(
+        checked_profile(viewer.current_profile().as_deref()).unwrap(),
+        path
+    );
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(checked_profile(viewer.current_profile().as_deref()).is_err());
+    viewer.select_account(path.clone());
+    assert!(viewer.current_profile().is_none());
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+    let link = path.with_extension("alias");
+    symlink(&path, &link).unwrap();
+    viewer.select_account(link);
+    assert!(viewer.current_profile().is_none());
+    assert_eq!(fs::read_dir(path).unwrap().count(), 0);
 }

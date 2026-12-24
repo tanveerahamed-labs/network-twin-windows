@@ -12,6 +12,41 @@ use std::{
 fn sum(p: &Path) -> Result<String> {
     Ok(hex::encode(Sha256::digest(fs::read(p)?)))
 }
+#[cfg(unix)]
+fn pair_mode(name: &str) -> u32 {
+    match name {
+        "twin" | "twin-worker" | "NetworkTwin" => 0o700,
+        _ => 0o600,
+    }
+}
+
+#[cfg(unix)]
+fn verify_tree(root: &Path, contents: &[(String, PathBuf)]) -> Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let mut allowed = std::collections::BTreeSet::new();
+    for (name, _) in contents {
+        let path = root.join(name);
+        for parent in path.ancestors().take_while(|p| *p != root) {
+            allowed.insert(parent.to_owned());
+        }
+    }
+    let mut pending = vec![root.to_owned()];
+    while let Some(dir) = pending.pop() {
+        for entry in dir.read_dir()? {
+            let path = entry?.path();
+            ensure!(allowed.remove(&path), "unexpected staged entry");
+            let stat = path.symlink_metadata()?;
+            if stat.is_dir() {
+                pending.push(path);
+            } else {
+                ensure!(stat.is_file() && stat.nlink() == 1, "invalid staged file");
+            }
+        }
+    }
+    ensure!(allowed.is_empty(), "incomplete staged pair");
+    Ok(())
+}
+
 fn stage(dir: &Path, engine: &Path, wasm: &Path) -> Result<PathBuf> {
     let ext = env::consts::EXE_SUFFIX;
     let bin = dir.join("debug");
@@ -63,6 +98,8 @@ fn stage(dir: &Path, engine: &Path, wasm: &Path) -> Result<PathBuf> {
     }
     ensure!(!parent.is_symlink(), "unexpected link");
     let pair = parent.join(hex::encode(hash.finalize()));
+    #[cfg(unix)]
+    let fresh = !pair.try_exists()?;
     if !pair.try_exists()? {
         fs::create_dir(&pair)?
     }
@@ -70,13 +107,15 @@ fn stage(dir: &Path, engine: &Path, wasm: &Path) -> Result<PathBuf> {
         !pair.is_symlink() && pair.is_dir(),
         "unexpected pair destination"
     );
-    for (name, f) in contents {
+    for (name, f) in &contents {
         let mut to = pair.clone();
         let mut parts = name.split('/').peekable();
         while let Some(part) = parts.next() {
             to.push(part);
             if parts.peek().is_some() {
                 if !to.try_exists()? {
+                    #[cfg(unix)]
+                    ensure!(fresh, "incomplete staged pair");
                     fs::create_dir(&to)?;
                 }
                 ensure!(
@@ -89,15 +128,33 @@ fn stage(dir: &Path, engine: &Path, wasm: &Path) -> Result<PathBuf> {
         }
         ensure!(!to.is_symlink(), "unexpected staged link");
         if !to.try_exists()? {
+            #[cfg(unix)]
+            ensure!(fresh, "incomplete staged pair");
             let mut out = fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
                 .open(&to)?;
-            out.write_all(&fs::read(&f)?)?;
+            out.write_all(&fs::read(f)?)?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                out.set_permissions(fs::Permissions::from_mode(pair_mode(name)))?;
+            }
             out.sync_all()?;
         }
-        ensure!(sum(&to)? == sum(&f)?, "existing local pair differs");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let stat = to.symlink_metadata()?;
+            ensure!(
+                stat.is_file() && stat.mode() & 0o7777 == pair_mode(name),
+                "invalid staged permissions"
+            );
+        }
+        ensure!(sum(&to)? == sum(f)?, "existing local pair differs");
     }
+    #[cfg(unix)]
+    verify_tree(&pair, &contents)?;
     Ok(pair)
 }
 fn cargo(args: &[&str], pins: Option<(&str, &str)>) -> Result<()> {
@@ -194,22 +251,39 @@ fn main() -> Result<()> {
             pinned,
         )?;
     } else {
-        let mut args = vec![
-            "build",
-            "--offline",
-            "--locked",
-            "-p",
-            "twin-cli",
-            "-p",
-            "twin-desktop",
-        ];
-        if intent == "fault-db" {
-            args.extend(["--features", "twin-cli/fault-db"]);
+        // Keep GUI-only feature unification out of the staged Linux CLI.
+        #[cfg(target_os = "linux")]
+        {
+            let mut desktop = vec!["build", "--offline", "--locked", "-p", "twin-desktop"];
+            if intent == "capture" {
+                desktop.extend(["--features", "twin-desktop/capture"]);
+            }
+            cargo(&desktop, pinned)?;
+            let mut cli = vec!["build", "--offline", "--locked", "-p", "twin-cli"];
+            if intent == "fault-db" {
+                cli.extend(["--features", "twin-cli/fault-db"]);
+            }
+            cargo(&cli, pinned)?;
         }
-        if intent == "capture" {
-            args.extend(["--features", "twin-desktop/capture"])
+        #[cfg(not(target_os = "linux"))]
+        {
+            let mut args = vec![
+                "build",
+                "--offline",
+                "--locked",
+                "-p",
+                "twin-cli",
+                "-p",
+                "twin-desktop",
+            ];
+            if intent == "fault-db" {
+                args.extend(["--features", "twin-cli/fault-db"]);
+            }
+            if intent == "capture" {
+                args.extend(["--features", "twin-desktop/capture"])
+            }
+            cargo(&args, pinned)?;
         }
-        cargo(&args, pinned)?;
         let pair = stage(&dir, &engine, &wasm)?;
         println!("PAIR={}", pair.display());
         if intent == "test" {

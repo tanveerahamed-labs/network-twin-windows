@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use twin_core::{Role, exercise};
 static NUMBER: AtomicU64 = AtomicU64::new(0);
 fn root() -> PathBuf {
-    let t = std::env::temp_dir();
+    let t = twin_runtime::input::private_temp();
     assert!(t.is_absolute());
     #[cfg(windows)]
     assert!(t.to_string_lossy().to_ascii_lowercase().starts_with("c:\\"));
@@ -415,7 +415,7 @@ fn interrupted_transaction_is_recovered_before_read() {
     const MARKER: &str = "TWIN_TEST_INTERRUPTED_CHILD";
     if std::env::var_os(MARKER).is_some() {
         let dir = std::env::current_dir().unwrap();
-        if !dir.starts_with(std::env::temp_dir())
+        if !dir.starts_with(twin_runtime::input::private_temp())
             || !dir
                 .file_name()
                 .unwrap()
@@ -424,14 +424,22 @@ fn interrupted_transaction_is_recovered_before_read() {
         {
             panic!("unexpected test target")
         }
-        let c = Connection::open(dir.join("recover.db")).unwrap();
-        c.execute_batch("PRAGMA cache_size=2; PRAGMA journal_mode=DELETE; BEGIN IMMEDIATE; UPDATE active SET head=99999; INSERT INTO evidence(hash,payload) VALUES ('uncommitted',zeroblob(1048576));").unwrap();
+        let c = injecting_connection(&dir.join("recover.db"));
+        c.execute_batch("PRAGMA cache_size=2; PRAGMA journal_mode=DELETE;")
+            .unwrap();
+        switch_uncommitted(&c);
+        c.execute_batch(
+            "INSERT INTO evidence(hash,payload) VALUES ('uncommitted',zeroblob(1048576));",
+        )
+        .unwrap();
         assert!(dir.join("recover.db-journal").exists());
         // Child ends without running Connection::drop or committing.
         std::process::exit(79)
     }
     let work = root();
+    report(twin(&work).args(["demo", "--case", "5", "--save", "recover.db"]));
     let old = report(twin(&work).args(["demo", "--save", "recover.db"]));
+    let start = active_head(&injecting_connection(&work.join("recover.db")));
     let s = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
@@ -444,6 +452,7 @@ fn interrupted_transaction_is_recovered_before_read() {
     assert_eq!(s.status.code(), Some(79), "{s:?}");
     assert!(work.join("recover.db-journal").is_file());
     assert_eq!(old, report(twin(&work).args(["reopen", "recover.db"])));
+    assert_recovered(&work.join("recover.db"), start);
     for _ in 0..2 {
         report(twin(&work).args(["demo", "--case", "5", "--save", "recover.db"]));
     }
@@ -454,6 +463,13 @@ fn interrupted_transaction_is_recovered_before_read() {
             .len(),
         2
     );
+    // The two saved fixtures already exist. Prove a genuinely new write too.
+    let retry = report(twin(&work).args(["demo", "--case", "21", "--save", "recover.db"]));
+    assert_ne!(
+        active_head(&injecting_connection(&work.join("recover.db"))),
+        start
+    );
+    assert_eq!(retry, report(twin(&work).args(["reopen", "recover.db"])));
 }
 
 #[test]
@@ -1142,16 +1158,22 @@ fn a_long_reader_keeps_its_snapshot_and_the_next_checkpoint_catches_up() {
 #[test]
 fn sqlite_full_quota_preserves_head_and_allows_clean_retry() {
     let work = root();
+    report(twin(&work).args(["demo", "--case", "21", "--save", "tiny.db"]));
     let base = report(twin(&work).args(["demo", "--save", "tiny.db"]));
-    {
-        let con = Connection::open(work.join("tiny.db")).unwrap();
+    let start = {
+        let con = injecting_connection(&work.join("tiny.db"));
         let pages: u64 = con
             .pragma_query_value(None, "page_count", |r| r.get(0))
             .unwrap();
         con.pragma_update(None, "max_page_count", pages).unwrap();
-        let err=con.execute_batch("BEGIN IMMEDIATE;UPDATE active SET head=99999;INSERT INTO evidence VALUES('trial-full',zeroblob(1048576));COMMIT").unwrap_err();
+        let start = switch_uncommitted(&con);
+        let err = con
+            .execute_batch("INSERT INTO evidence VALUES('trial-full',zeroblob(1048576));COMMIT")
+            .unwrap_err();
         assert_eq!(err.sqlite_error_code(), Some(rusqlite::ErrorCode::DiskFull));
-    }
+        start
+    };
+    assert_recovered(&work.join("tiny.db"), start);
     assert_eq!(report(twin(&work).args(["reopen", "tiny.db"])), base);
     let fresh = report(twin(&work).args(["demo", "--case", "5", "--save", "tiny.db"]));
     assert_eq!(fresh, report(twin(&work).args(["reopen", "tiny.db"])));
@@ -1177,4 +1199,153 @@ fn lost_acknowledgement_after_commit_has_a_single_effect() {
             .len(),
         2
     );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn private_attempts_require_a_real_isolated_directory() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let work = root();
+    let secret = work.join("private-marker");
+    let refuse = |path: Option<&Path>, reason: &str| {
+        let mut command = twin(&work);
+        command.args(["demo", "--case", "1", "--json"]);
+        if let Some(path) = path {
+            command.env("TWIN_ATTEMPTS", path);
+        } else {
+            command.env_remove("TWIN_ATTEMPTS");
+        }
+        let output = capture(&mut command, false);
+        let error = String::from_utf8(output.stderr).unwrap();
+        assert!(error.contains(reason), "{error}");
+        assert!(!error.contains("private-marker"));
+        assert!(output.stdout.is_empty());
+    };
+    refuse(None, "TWIN_ATTEMPTS");
+    for path in ["", "/", "private-marker", "/tmp/../private-marker"] {
+        refuse(Some(Path::new(path)), "absolute");
+    }
+    refuse(Some(&secret), "missing");
+    fs::write(&secret, b"private-marker").unwrap();
+    refuse(Some(&secret), "real directories");
+    let alias = work.join("alias");
+    symlink(&work, &alias).unwrap();
+    refuse(Some(&alias), "real directories");
+    let shared = work.join("shared");
+    fs::create_dir(&shared).unwrap();
+    let nested = shared.join("child");
+    fs::create_dir(&nested).unwrap();
+    fs::set_permissions(&shared, fs::Permissions::from_mode(0o777)).unwrap();
+    refuse(Some(&shared), "0700");
+    refuse(Some(&nested), "unsafe");
+    fs::set_permissions(&shared, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(fs::read_dir(&nested).unwrap().count(), 0);
+    assert_eq!(fs::read(&secret).unwrap(), b"private-marker");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn concurrent_previews_use_fresh_private_receipts() {
+    use std::os::unix::fs::PermissionsExt;
+    let work = root();
+    let attempts = work.join("attempts");
+    fs::create_dir(&attempts).unwrap();
+    fs::set_permissions(&attempts, fs::Permissions::from_mode(0o700)).unwrap();
+    let preview = || {
+        capture(
+            twin(&work)
+                .env("TWIN_ATTEMPTS", &attempts)
+                .arg("preview")
+                .arg(pair().join("examples/orders"))
+                .arg("--json"),
+            true,
+        )
+        .stdout
+    };
+    let outputs = std::thread::scope(|scope| {
+        let first = scope.spawn(preview);
+        let second = preview();
+        [first.join().unwrap(), second, preview()]
+    });
+    assert!(!outputs[0].is_empty());
+    assert_eq!(outputs[0], outputs[1]);
+    assert_eq!(outputs[1], outputs[2]);
+    let receipts: Vec<_> = fs::read_dir(attempts)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "jsonl"))
+        .collect();
+    assert_eq!(receipts.len(), 3);
+    for file in receipts {
+        let rows = fs::read_to_string(file).unwrap();
+        let last: Value = serde_json::from_str(rows.lines().last().unwrap()).unwrap();
+        assert_eq!(last["terminal"], true);
+    }
+}
+
+fn injecting_connection(path: &Path) -> Connection {
+    let db = Connection::open(path).unwrap();
+    db.pragma_update(None, "foreign_keys", true).unwrap();
+    for (pragma, expected) in [("foreign_keys", true), ("defer_foreign_keys", false)] {
+        let enabled: bool = db
+            .pragma_query_value(None, pragma, |row| row.get(0))
+            .unwrap();
+        assert_eq!(enabled, expected);
+    }
+    db
+}
+
+fn active_head(db: &Connection) -> i64 {
+    db.query_row("SELECT head FROM active", [], |r| r.get(0))
+        .unwrap()
+}
+
+fn switch_uncommitted(db: &Connection) -> i64 {
+    db.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let start = active_head(db);
+    let other: i64 = db
+        .query_row(
+            "SELECT id FROM revisions WHERE id<>?1 ORDER BY id LIMIT 1",
+            [start],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_ne!(start, other);
+    assert_eq!(db.execute("UPDATE active SET head=?1", [other]).unwrap(), 1);
+    assert_eq!(active_head(db), other);
+    assert!(!db.is_autocommit());
+    start
+}
+
+fn assert_recovered(path: &Path, start: i64) {
+    let db = injecting_connection(path);
+    assert_eq!(active_head(&db), start);
+    let leaked: i64 = db
+        .query_row(
+            "SELECT count(*) FROM evidence WHERE hash IN ('trial-full','uncommitted')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(leaked, 0);
+    assert!(
+        !db.prepare("PRAGMA foreign_key_check")
+            .unwrap()
+            .exists([])
+            .unwrap()
+    );
+}
+
+#[test]
+fn invalid_head_is_rejected_immediately_by_the_foreign_key() {
+    let work = root();
+    report(twin(&work).args(["demo", "--save", "bad-head.db"]));
+    let db = injecting_connection(&work.join("bad-head.db"));
+    let start = active_head(&db);
+    let error = db.execute("UPDATE active SET head=99999", []).unwrap_err();
+    assert_eq!(
+        error.sqlite_error().unwrap().extended_code,
+        rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY
+    );
+    assert_eq!(active_head(&db), start);
 }

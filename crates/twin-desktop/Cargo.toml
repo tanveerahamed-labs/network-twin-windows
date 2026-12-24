@@ -20,3 +20,6 @@ rfd = { version = "=0.15.4", default-features = false }
 
 [features]
 capture = ["dep:image"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rfd = { version = "=0.15.4", default-features = false, features = ["xdg-portal", "async-std"] }

@@ -26,3 +26,8 @@ rusqlite = { version = "=0.30.0", features = ["bundled"] }
 
 [features]
 fault-db=[]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "=1.1.6", features = ["process", "fs"] }
+# Match the worker's Wasmi feature union even for standalone CLI builds.
+smallvec = { version = "=1.16.7", features = ["union"] }

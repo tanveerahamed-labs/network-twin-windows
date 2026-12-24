@@ -622,7 +622,7 @@ mod tests {
 
     #[test]
     fn restart_changes_physical_profile_but_never_inherits_work() -> Result<()> {
-        let path = std::env::temp_dir().join(format!(
+        let path = crate::input::private_temp().join(format!(
             "twin-journal-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
