@@ -434,7 +434,7 @@ fn source_bar(
         } + if can_restore { 96. } else { 0. };
         let width = (ui.available_width() - tools_width).clamp(240., 498.);
         ui.allocate_ui_with_layout(vec2(width, 32.), Layout::left_to_right(Align::Center), |ui| {
-            ComboBox::from_id_salt(("s4-example", kind))
+            let example_picker=ComboBox::from_id_salt(("s4-example", kind))
                 .width(width - 5.).selected_text(body(title)).truncate().height(360.)
                 .show_ui(ui, |ui| {
                     if !is_example {
@@ -449,6 +449,7 @@ fn source_bar(
                         }
                     }
                 }).response.on_hover_text(title);
+            crate::accessibility::edit(&example_picker,"Study example");
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if can_restore {

@@ -37,7 +37,7 @@ pub(super) fn evidence(
         }
     });
     if count > 1 {
-        ComboBox::from_id_salt(("s4-witness", &finding.id))
+        let selector = ComboBox::from_id_salt(("s4-witness", &finding.id))
             .width(ui.available_width() - 3.)
             .selected_text(mono(&finding.witnesses[*witness]).color(INK))
             .truncate()
@@ -50,6 +50,7 @@ pub(super) fn evidence(
                     );
                 }
             });
+        crate::accessibility::edit(&selector.response, "Evidence witness");
     } else {
         ui.add(
             Label::new(mono(&finding.witnesses[0]).color(INK))
@@ -124,7 +125,12 @@ fn raw_view(ui: &mut Ui, bytes: &[u8], offset: usize, page: &mut usize) {
             });
             ui.label(small("Page"));
             let mut n = *page + 1;
-            if ui.add(DragValue::new(&mut n).range(1..=pages)).changed() {
+            if crate::accessibility::named(
+                ui.add(DragValue::new(&mut n).range(1..=pages)),
+                "Evidence page",
+            )
+            .changed()
+            {
                 *page = n.saturating_sub(1).min(pages - 1);
             }
             ui.label(small(format!("of {pages}")));

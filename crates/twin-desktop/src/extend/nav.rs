@@ -49,7 +49,8 @@ pub(super) fn rail(
             emblem(ui);
             ui.label(headline("Network Twin", 18.).color(WHITE));
         });
-        ui.add_space(8.);
+        crate::accessibility::launcher(ui);
+        ui.add_space(4.);
         ui.label(caption("S4    /    EXTEND").color(MINT));
         ui.add_space(4.);
         ui.add_enabled_ui(ready, |ui| {
@@ -138,6 +139,7 @@ fn link(ui: &mut Ui, kind: &str, title: &str, selected: bool, h: f32) -> Respons
         color,
     );
     r.widget_info(|| WidgetInfo::selected(WidgetType::Button, ui.is_enabled(), selected, title));
+    crate::accessibility::record(&r, title);
     r.on_hover_cursor(CursorIcon::PointingHand)
 }
 

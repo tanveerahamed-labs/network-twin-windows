@@ -22,10 +22,11 @@ impl Panel {
                 self.open_history(ui.ctx(), folder);
             }
             ui.label(small("Revision"));
-            ui.add(DragValue::new(&mut self.version).range(0..=128))
-                .on_hover_text(
-                    "Open history and Compare use this revision. Zero selects the latest.",
-                );
+            crate::accessibility::named(
+                ui.add(DragValue::new(&mut self.version).range(0..=128)),
+                "Revision",
+            )
+            .on_hover_text("Open history and Compare use this revision. Zero selects the latest.");
             ui.label(small("0 = latest"));
             if let Some(page) = open {
                 if action(ui, "Save new…", false).clicked()

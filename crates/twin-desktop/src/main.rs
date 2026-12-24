@@ -21,6 +21,7 @@ use twin_runtime::{
     Draft, Selection, exchange,
     store::{Bookmark, Catalog, Entry},
 };
+mod accessibility;
 #[cfg(feature = "capture")]
 mod capture;
 mod compare;
@@ -1025,7 +1026,8 @@ impl App {
             emblem(ui);
             ui.label(headline("Network Twin", 17.).color(WHITE));
         });
-        ui.add_space(22.);
+        crate::accessibility::launcher(ui);
+        ui.add_space(4.);
         ui.label(caption("WORKSPACE").color(LIGHT));
         for (page, text) in [
             (Page::Inspect, "Inspection"),
@@ -1352,7 +1354,10 @@ impl App {
                     let max = event.values.len().saturating_sub(1) / 8;
                     ui.horizontal_wrapped(|ui| {
                         ui.label(small("Event page"));
-                        ui.add(egui::Slider::new(&mut self.event_offset, 0..=max).integer());
+                        crate::accessibility::named(
+                            ui.add(egui::Slider::new(&mut self.event_offset, 0..=max).integer()),
+                            "Event page, zero based",
+                        );
                         ui.label(small(format!("of {max} · zero based")));
                     });
                     if let Some(ids) = v.event_page(self.event_offset * 8, 8) {
@@ -1623,12 +1628,18 @@ impl App {
             fill(ui);
             ui.horizontal_wrapped(|ui| {
                 ui.label(headline(self.role.filename(), 17.));
-                ui.add(
+                let filter = ui.add(
                     TextEdit::singleline(&mut self.filter)
+                        .id_salt(("source-search", self.role))
                         .char_limit(128)
                         .desired_width(193.)
                         .hint_text("Find ID or value"),
                 );
+                crate::accessibility::edit(&filter, "Find source ID or value");
+                if ui.is_enabled() && ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::F)) {
+                    filter.request_focus();
+                    filter.scroll_to_me(Some(Align::Center));
+                }
             });
             let c = &sheet.counts;
             ui.label(small(format!(
@@ -1656,36 +1667,71 @@ impl App {
             if matches.len() == 0 {
                 ui.label(small("No matching lines."));
             }
-            ScrollArea::vertical()
+            let mut list = ScrollArea::vertical()
                 .id_salt(("rows", self.role))
-                .max_height(255.)
-                .show_rows(ui, 29., matches.len(), |ui, range| {
-                    for index in range {
-                        let n = matches.ordinal(index);
-                        ui.horizontal(|ui| {
-                            let row = record_at(sheet, n);
-                            if tab(
-                                ui,
-                                &format!("{}-{n}", self.role),
-                                self.focus == Some((self.role, n)),
-                            )
-                            .clicked()
-                            {
-                                self.focus = Some((self.role, n))
+                .max_height(255.);
+            let move_row = ui
+                .is_enabled()
+                .then(|| {
+                    ui.input_mut(|input| {
+                        if input.consume_key(Modifiers::SHIFT, Key::F3) {
+                            Some(true)
+                        } else if input.consume_key(Modifiers::NONE, Key::F3) {
+                            Some(false)
+                        } else {
+                            None
+                        }
+                    })
+                })
+                .flatten();
+            if let Some(back) = move_row {
+                let selected =
+                    self.focus
+                        .filter(|(role, _)| *role == self.role)
+                        .and_then(|(_, id)| match matches {
+                            RowIndex::All(len) => {
+                                (id > 0 && id as usize <= *len).then(|| id as usize - 1)
                             }
-                            ui.label(body(ellipsis(
-                                &row.map(brief).unwrap_or_else(|| "Excluded row".into()),
-                                24,
-                            )));
-                            if let Some(reason) = event_conflict(v, self.role, n) {
-                                ui.label(small(format!("Conflict · {reason}")).color(RED));
-                            }
-                            if let Some(diag) = diagnostics_at(&sheet.diagnostics, n).next() {
-                                ui.label(small(&diag.reason).color(AMBER));
-                            }
+                            RowIndex::Filtered(rows) => rows.binary_search(&id).ok(),
                         });
-                    }
-                });
+                if let Some(index) = crate::accessibility::adjacent(matches.len(), selected, back) {
+                    self.focus = Some((self.role, matches.ordinal(index)));
+                    let step = 29. + ui.spacing().item_spacing.y;
+                    list = list.vertical_scroll_offset((index as f32 * step - 96.).max(0.));
+                    ui.ctx().request_repaint();
+                }
+            }
+            ui.label(small(format!(
+                "{} matches   Ctrl+F to find   F3 next   Shift+F3 previous",
+                matches.len()
+            )));
+            list.show_rows(ui, 29., matches.len(), |ui, range| {
+                for index in range {
+                    let n = matches.ordinal(index);
+                    ui.horizontal(|ui| {
+                        let row = record_at(sheet, n);
+                        if tab(
+                            ui,
+                            &format!("{}-{n}", self.role),
+                            self.focus == Some((self.role, n)),
+                        )
+                        .clicked()
+                        {
+                            self.focus = Some((self.role, n))
+                        }
+                        ui.label(body(ellipsis(
+                            &row.map(brief).unwrap_or_else(|| "Excluded row".into()),
+                            24,
+                        )));
+                        if let Some(reason) = event_conflict(v, self.role, n) {
+                            ui.label(small(format!("Conflict · {reason}")).color(RED));
+                        }
+                        if let Some(diag) = diagnostics_at(&sheet.diagnostics, n).next() {
+                            ui.label(small(&diag.reason).color(AMBER));
+                        }
+                    });
+                }
+            });
         });
     }
     fn record(&self, ui: &mut Ui, d: &Draft) {
@@ -1811,7 +1857,11 @@ impl App {
                 let notes=&mut self.notes;
                 Grid::new("handover-notes").num_columns(2).spacing([18.,6.]).show(ui,|ui|{
                    for (label,value) in [("Reviewer",&mut notes.actor),("Open question",&mut notes.question),("Unresolved step",&mut notes.unresolved),("Next owner",&mut notes.next_owner),("Completed steps",&mut notes.completed)]{
-                     ui.label(body(label));if ui.add(TextEdit::singleline(value).char_limit(256).desired_width(390.)).changed(){self.notes_dirty=true;}ui.end_row();
+                     let prompt=ui.label(body(label));
+                     let response=ui.add(TextEdit::singleline(value).char_limit(256).desired_width(390.)).labelled_by(prompt.id);
+                     crate::accessibility::edit(&response,label);
+                     if response.changed(){self.notes_dirty=true;}
+                     ui.end_row();
                    }
                 });
                 ui.label(small(format!("Active check · {}  /  {}",field_label(self.field),if self.field=="events"{"Inbound conversation"}else{"Configuration"})));
@@ -1986,6 +2036,7 @@ impl eframe::App for App {
             self.queue(task, ctx);
         }
         let applied = self.applied.clone();
+        let stack_details = ctx.screen_rect().width() < 990.;
         SidePanel::left("nav")
             .resizable(false)
             .exact_width(202.)
@@ -2003,7 +2054,8 @@ impl eframe::App for App {
                     .inner_margin(Margin::symmetric(23, 13)),
             )
             .show(ctx, |ui| self.header(ui));
-        if let Some(d) = &applied
+        if !stack_details
+            && let Some(d) = &applied
             && matches!(self.page, Page::Inspect | Page::Sources)
         {
             SidePanel::right("details")
@@ -2078,10 +2130,11 @@ impl eframe::App for App {
                         Page::History => "History",
                         Page::Share => "Handoff",
                     };
-                    ScrollArea::vertical()
-                        .id_salt(title)
+                    let content=if stack_details {ScrollArea::both()}else{ScrollArea::vertical()};
+                    content.id_salt(title)
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
+                            if stack_details {ui.set_min_width(450.);}
                             ui.horizontal_wrapped(|ui| {
                                 ui.label(headline(title, 29.));
                                 badge(ui, &self.display, BRAND, ICE);
@@ -2113,6 +2166,10 @@ impl eframe::App for App {
                                         |ui| self.share(ui, d),
                                     );
                                 }
+                            }
+                            if stack_details && matches!(self.page,Page::Inspect|Page::Sources){
+                                ui.add_space(12.);
+                                card().show(ui,|ui|self.inspector(ui,d));
                             }
                         });
                 } else if self.work.is_none() {
@@ -2159,7 +2216,7 @@ fn main() -> eframe::Result {
     }
     let viewport = ViewportBuilder::default()
         .with_inner_size([1290., 822.])
-        .with_min_inner_size([1030., 690.]);
+        .with_min_inner_size([960., 640.]);
     #[cfg(feature = "capture")]
     let viewport = if std::env::var_os("S1_CAPTURE_CASE").is_some()
         || std::env::var_os("S2_VIEW").is_some()

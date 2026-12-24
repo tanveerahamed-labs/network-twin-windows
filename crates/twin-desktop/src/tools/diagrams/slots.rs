@@ -81,11 +81,14 @@ fn cursor(ui: &mut Ui, r: &Report, first: u64) -> usize {
         {
             tick -= 1;
         }
-        ui.add(
-            DragValue::new(&mut tick)
-                .range(1..=len)
-                .prefix("Tick ")
-                .suffix(format!(" of {len}")),
+        crate::accessibility::named(
+            ui.add(
+                DragValue::new(&mut tick)
+                    .range(1..=len)
+                    .prefix("Tick ")
+                    .suffix(format!(" of {len}")),
+            ),
+            "Schedule tick",
         );
         if ui
             .add_enabled(tick < len, Button::new("Next tick"))

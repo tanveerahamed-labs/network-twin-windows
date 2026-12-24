@@ -427,7 +427,7 @@ impl Workspace {
                         let ready=g.required_steps.iter().all(|id|g.ranked.iter().any(|r|r.step==*id));
                         ui.horizontal_wrapped(|ui|{
                             ui.label(body("Step limit"));
-                            ui.add(DragValue::new(&mut self.step_limit).range(0..=256));
+                            crate::accessibility::named(ui.add(DragValue::new(&mut self.step_limit).range(0..=256)),"Step limit");
                             ui.label(headline(if !ready {
                                 "Eligibility unresolved"
                             }else if self.step_limit<count {
@@ -814,7 +814,8 @@ impl Workspace {
     }
     pub(super) fn findings(&mut self, ui: &mut Ui, r: &Review) {
         ui.horizontal_wrapped(|ui| {
-            ui.text_edit_singleline(&mut self.filter);
+            let filter = ui.text_edit_singleline(&mut self.filter);
+            crate::accessibility::edit(&filter, "Filter findings");
             if tab(ui, "All", self.status.is_none()).clicked() {
                 self.status = None;
             }

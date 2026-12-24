@@ -377,6 +377,7 @@ impl Inspector {
                     .hint_text("Find text, ID or pointer    Ctrl+F")
                     .char_limit(128),
             );
+            crate::accessibility::edit(&search, "Find text, ID or pointer");
             if std::mem::take(&mut self.focus_search) {
                 search.request_focus();
             }

@@ -416,7 +416,8 @@ impl Workspace {
             emblem(ui);
             ui.label(headline("Network Twin", 17.).color(WHITE));
         });
-        ui.add_space(13.);
+        crate::accessibility::launcher(ui);
+        ui.add_space(4.);
         ui.label(caption("S3   /   COMPARE").color(MINT));
         let mut route = Route::Stay;
         let applied = self.current.as_ref().map(|r| r.document.study());
@@ -497,12 +498,14 @@ impl Workspace {
         ui.add_enabled_ui(self.pending.is_none(), |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.label(small("Review tick"));
-                if ui
-                    .add(DragValue::new(&mut self.clock))
-                    .on_hover_text(
-                        "Synthetic clock for the next open or review. Recipient time is separate.",
-                    )
-                    .changed()
+                if crate::accessibility::named(
+                    ui.add(DragValue::new(&mut self.clock)),
+                    "Review tick",
+                )
+                .on_hover_text(
+                    "Synthetic clock for the next open or review. Recipient time is separate.",
+                )
+                .changed()
                 {
                     self.clear_preview();
                     self.notice = None;
@@ -652,11 +655,11 @@ impl Workspace {
         let mut done = false;
         egui::Window::new("Verify a recipient report").open(&mut opened).collapsible(false).resizable(true).default_width(520.).show(ctx,|ui|{
             ui.label(body("Use the retained receipt from the sender. The report cannot grant itself a wider view."));
-            ui.label(small("Receipt digest"));ui.text_edit_singleline(&mut self.token);
-            ui.label(small("Audience"));ui.text_edit_singleline(&mut self.audience);
+            let prompt=ui.label(small("Receipt digest"));let response=ui.text_edit_singleline(&mut self.token).labelled_by(prompt.id);crate::accessibility::edit(&response,"Receipt digest");
+            let prompt=ui.label(small("Audience"));let response=ui.text_edit_singleline(&mut self.audience).labelled_by(prompt.id);crate::accessibility::edit(&response,"Audience");
             ui.horizontal_wrapped(|ui|{
-                ui.label(small("Grant version"));ui.add(DragValue::new(&mut self.version).range(1..=u64::MAX));
-                ui.label(small("Synthetic tick"));ui.add(DragValue::new(&mut self.receive_clock));
+                ui.label(small("Grant version"));crate::accessibility::named(ui.add(DragValue::new(&mut self.version).range(1..=u64::MAX)),"Grant version");
+                ui.label(small("Synthetic tick"));crate::accessibility::named(ui.add(DragValue::new(&mut self.receive_clock)),"Synthetic tick");
             });
             if ui.add_enabled(self.token.trim().len()==64&&self.pending.is_none(),Button::new("Choose report folder…")).clicked()
                 &&let Some(p)=picker().pick_folder(){

@@ -72,6 +72,7 @@ pub(super) fn choose(
     let title_width =
         width - 2. * spacing.button_padding.x - spacing.icon_spacing - spacing.icon_width;
     let title: WidgetText = title.into();
+    let name = format!("Choose an option: {}", title.text());
     let title = title.into_galley(
         ui,
         Some(TextWrapMode::Wrap),
@@ -190,6 +191,7 @@ pub(super) fn choose(
             }
             None
         });
+    crate::accessibility::edit(&result.response, &name);
     let choice = result.inner.flatten();
     if dismissed
         && keys
