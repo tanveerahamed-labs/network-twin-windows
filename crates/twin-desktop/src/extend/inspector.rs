@@ -220,130 +220,135 @@ impl Inspector {
                 if seconds { 41. } else { 170. },
                 if seconds { 60. } else { 294. },
             );
-            ScrollArea::horizontal()
-                .id_salt("s4-time")
-                .auto_shrink([true, true])
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        for (i, name, f) in rows {
-                            let (verdict, fg, bg) = status(f.decision);
-                            let selected = self.focused() == Some(i) && self.pane == Pane::Evidence;
-                            let (rect, r) = ui.allocate_exact_size(
-                                vec2(width, if seconds { 36. } else { 31. }),
-                                Sense::click(),
-                            );
-                            let stroke = if selected || r.has_focus() {
-                                Stroke::new(1.7_f32, fg)
-                            } else if r.hovered() {
-                                Stroke::new(1_f32, fg)
-                            } else {
-                                Stroke::new(1_f32, BORDER)
-                            };
-                            let p = ui.painter();
-                            p.rect(
-                                rect,
-                                6,
-                                if seconds || selected { bg } else { WHITE },
-                                stroke,
-                                StrokeKind::Inside,
-                            );
-                            if seconds {
-                                let second = name.parse::<usize>().ok();
-                                let focused =
-                                    end.zip(second).is_some_and(|(b, n)| n <= b && n + 2 >= b);
-                                let edge = second.is_some() && second == last;
-                                p.text(
-                                    rect.center() - vec2(6., 1.),
-                                    Align2::CENTER_CENTER,
-                                    name,
-                                    font(13.),
-                                    fg,
+            crate::accessibility::region(
+                ScrollArea::horizontal()
+                    .id_salt("s4-time")
+                    .auto_shrink([true, true])
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            for (i, name, f) in rows {
+                                let (verdict, fg, bg) = status(f.decision);
+                                let selected =
+                                    self.focused() == Some(i) && self.pane == Pane::Evidence;
+                                let (rect, r) = ui.allocate_exact_size(
+                                    vec2(width, if seconds { 36. } else { 31. }),
+                                    Sense::click(),
                                 );
-                                let c = rect.center() + vec2(9., -1.);
-                                let stroke = Stroke::new(1.7_f32, fg);
-                                match f.decision {
-                                    Decision::Clear => {
-                                        p.line_segment(
-                                            [c + vec2(-4., 0.), c + vec2(-1., 3.)],
-                                            stroke,
-                                        );
-                                        p.line_segment(
-                                            [c + vec2(-1., 3.), c + vec2(4., -3.)],
-                                            stroke,
-                                        );
-                                    }
-                                    Decision::Block => {
-                                        for d in [-3., 3.] {
+                                let stroke = if selected || r.has_focus() {
+                                    Stroke::new(1.7_f32, fg)
+                                } else if r.hovered() {
+                                    Stroke::new(1_f32, fg)
+                                } else {
+                                    Stroke::new(1_f32, BORDER)
+                                };
+                                let p = ui.painter();
+                                p.rect(
+                                    rect,
+                                    6,
+                                    if seconds || selected { bg } else { WHITE },
+                                    stroke,
+                                    StrokeKind::Inside,
+                                );
+                                if seconds {
+                                    let second = name.parse::<usize>().ok();
+                                    let focused =
+                                        end.zip(second).is_some_and(|(b, n)| n <= b && n + 2 >= b);
+                                    let edge = second.is_some() && second == last;
+                                    p.text(
+                                        rect.center() - vec2(6., 1.),
+                                        Align2::CENTER_CENTER,
+                                        name,
+                                        font(13.),
+                                        fg,
+                                    );
+                                    let c = rect.center() + vec2(9., -1.);
+                                    let stroke = Stroke::new(1.7_f32, fg);
+                                    match f.decision {
+                                        Decision::Clear => {
                                             p.line_segment(
-                                                [c + vec2(d, -3.), c + vec2(-d, 3.)],
+                                                [c + vec2(-4., 0.), c + vec2(-1., 3.)],
+                                                stroke,
+                                            );
+                                            p.line_segment(
+                                                [c + vec2(-1., 3.), c + vec2(4., -3.)],
                                                 stroke,
                                             );
                                         }
-                                    }
-                                    Decision::Hold => {
-                                        p.text(c, Align2::CENTER_CENTER, "?", font(14.), fg);
-                                    }
-                                }
-                                if focused {
-                                    p.hline(
-                                        rect.shrink(3.).x_range(),
-                                        rect.bottom() - 2.,
-                                        Stroke::new(2.6_f32, INK),
-                                    );
-                                }
-                                if edge {
-                                    p.vline(
-                                        rect.right() - 1.,
-                                        rect.shrink(1.).y_range(),
-                                        Stroke::new(2.8_f32, INK),
-                                    );
-                                }
-                            } else {
-                                p.circle_filled(rect.left_center() + vec2(13., 0.), 3.5, fg);
-                                single_line(
-                                    ui,
-                                    rect.left_center() + vec2(24., 0.),
-                                    width - 85.,
-                                    &format!(
-                                        "{} · {name}",
-                                        if f.title.starts_with("Synthetic check · ") {
-                                            "Probe"
-                                        } else {
-                                            "Client"
+                                        Decision::Block => {
+                                            for d in [-3., 3.] {
+                                                p.line_segment(
+                                                    [c + vec2(d, -3.), c + vec2(-d, 3.)],
+                                                    stroke,
+                                                );
+                                            }
                                         }
-                                    ),
-                                    font(13.5),
-                                    INK,
-                                );
-                                p.text(
-                                    rect.right_center() - vec2(12., 0.),
-                                    Align2::RIGHT_CENTER,
-                                    verdict,
-                                    font(12.5),
-                                    fg,
-                                );
+                                        Decision::Hold => {
+                                            p.text(c, Align2::CENTER_CENTER, "?", font(14.), fg);
+                                        }
+                                    }
+                                    if focused {
+                                        p.hline(
+                                            rect.shrink(3.).x_range(),
+                                            rect.bottom() - 2.,
+                                            Stroke::new(2.6_f32, INK),
+                                        );
+                                    }
+                                    if edge {
+                                        p.vline(
+                                            rect.right() - 1.,
+                                            rect.shrink(1.).y_range(),
+                                            Stroke::new(2.8_f32, INK),
+                                        );
+                                    }
+                                } else {
+                                    p.circle_filled(rect.left_center() + vec2(13., 0.), 3.5, fg);
+                                    single_line(
+                                        ui,
+                                        rect.left_center() + vec2(24., 0.),
+                                        width - 85.,
+                                        &format!(
+                                            "{} · {name}",
+                                            if f.title.starts_with("Synthetic check · ") {
+                                                "Probe"
+                                            } else {
+                                                "Client"
+                                            }
+                                        ),
+                                        font(13.5),
+                                        INK,
+                                    );
+                                    p.text(
+                                        rect.right_center() - vec2(12., 0.),
+                                        Align2::RIGHT_CENTER,
+                                        verdict,
+                                        font(12.5),
+                                        fg,
+                                    );
+                                }
+                                r.widget_info(|| {
+                                    WidgetInfo::selected(
+                                        WidgetType::Button,
+                                        ui.is_enabled(),
+                                        selected,
+                                        format!("{} · {verdict}", f.title),
+                                    )
+                                });
+                                if r.on_hover_cursor(CursorIcon::PointingHand)
+                                    .on_hover_text(format!(
+                                        "{} · {verdict}\nOpen the finding and clear filters",
+                                        f.title
+                                    ))
+                                    .clicked()
+                                {
+                                    self.reset(a);
+                                    self.select(i, true);
+                                }
                             }
-                            r.widget_info(|| {
-                                WidgetInfo::selected(
-                                    WidgetType::Button,
-                                    ui.is_enabled(),
-                                    selected,
-                                    format!("{} · {verdict}", f.title),
-                                )
-                            });
-                            if r.on_hover_cursor(CursorIcon::PointingHand)
-                                .on_hover_text(format!(
-                                    "{} · {verdict}\nOpen the finding and clear filters",
-                                    f.title
-                                ))
-                                .clicked()
-                            {
-                                self.reset(a);
-                                self.select(i, true);
-                            }
-                        }
-                    });
-                });
+                        });
+                    }),
+                ui,
+                "Timeline",
+            );
         });
         if seconds && let (Some(end), Some(last)) = (end, last) {
             let deadline = metric_text(a, "Deadline").unwrap_or("unknown");
@@ -454,18 +459,22 @@ impl Inspector {
             let offset = ((i as f32 + 0.5) * step - ui.available_height() / 2.).max(0.);
             scroll = scroll.vertical_scroll_offset(offset);
         }
-        scroll.show_rows(ui, ROW, self.visible.len(), |ui, range| {
-            for ordinal in range {
-                let row = self.visible[ordinal];
-                let f = &a.findings[row];
-                let response = ui
-                    .push_id(row, |ui| finding_row(ui, f, selected == Some(row)))
-                    .inner;
-                if response.clicked() {
-                    self.select(row, false);
+        crate::accessibility::region(
+            scroll.show_rows(ui, ROW, self.visible.len(), |ui, range| {
+                for ordinal in range {
+                    let row = self.visible[ordinal];
+                    let f = &a.findings[row];
+                    let response = ui
+                        .push_id(row, |ui| finding_row(ui, f, selected == Some(row)))
+                        .inner;
+                    if response.clicked() {
+                        self.select(row, false);
+                    }
                 }
-            }
-        });
+            }),
+            ui,
+            "Findings",
+        );
     }
 
     fn detail(&mut self, ui: &mut Ui, report: &Report, raw: &[u8]) {
@@ -489,46 +498,52 @@ impl Inspector {
         } else {
             None
         };
-        ScrollArea::vertical()
-            .id_salt(("s4-inspector", self.pane, target))
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                ui.set_max_width((ui.available_width() - 6.).max(150.));
-                match self.pane {
-                    Pane::Evidence => {
-                        if let Some(row) = focused {
-                            let f = &a.findings[row];
-                            ui.horizontal(|ui| {
-                                decision_badge(ui, f.decision);
-                                ui.add(Label::new(headline(&f.title, 16.)).wrap().selectable(true));
-                            });
-                            ui.add(Label::new(mono(&f.id)).wrap().selectable(true));
-                            ui.add(Label::new(body(&f.detail)).wrap().selectable(true));
-                            if f.id.starts_with("incident.separate.")
-                                && let Some(context) = signal_context(a)
-                            {
-                                ui.add(Label::new(small(context)).wrap().selectable(true));
+        crate::accessibility::region(
+            ScrollArea::vertical()
+                .id_salt(("s4-inspector", self.pane, target))
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.set_max_width((ui.available_width() - 6.).max(150.));
+                    match self.pane {
+                        Pane::Evidence => {
+                            if let Some(row) = focused {
+                                let f = &a.findings[row];
+                                ui.horizontal(|ui| {
+                                    decision_badge(ui, f.decision);
+                                    ui.add(
+                                        Label::new(headline(&f.title, 16.)).wrap().selectable(true),
+                                    );
+                                });
+                                ui.add(Label::new(mono(&f.id)).wrap().selectable(true));
+                                ui.add(Label::new(body(&f.detail)).wrap().selectable(true));
+                                if f.id.starts_with("incident.separate.")
+                                    && let Some(context) = signal_context(a)
+                                {
+                                    ui.add(Label::new(small(context)).wrap().selectable(true));
+                                }
+                                ui.add_space(2.);
+                                ui.separator();
+                                source::evidence(
+                                    ui,
+                                    report,
+                                    raw,
+                                    f,
+                                    &mut self.witnesses[row],
+                                    &mut self.span_page,
+                                );
+                            } else {
+                                ui.label(body(
+                                    "Select a matching finding to inspect its original input.",
+                                ));
                             }
-                            ui.add_space(2.);
-                            ui.separator();
-                            source::evidence(
-                                ui,
-                                report,
-                                raw,
-                                f,
-                                &mut self.witnesses[row],
-                                &mut self.span_page,
-                            );
-                        } else {
-                            ui.label(body(
-                                "Select a matching finding to inspect its original input.",
-                            ));
                         }
+                        Pane::Metrics => measures(ui, &a.metrics),
+                        Pane::Record => source::record(ui, report, raw, &mut self.input_page),
                     }
-                    Pane::Metrics => measures(ui, &a.metrics),
-                    Pane::Record => source::record(ui, report, raw, &mut self.input_page),
-                }
-            });
+                }),
+            ui,
+            "Finding details",
+        );
     }
 }
 

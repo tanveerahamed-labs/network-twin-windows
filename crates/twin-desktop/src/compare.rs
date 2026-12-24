@@ -901,9 +901,13 @@ impl Workspace {
             .resizable(false)
             .frame(Frame::new().fill(NAVY).inner_margin(15))
             .show(ctx, |ui| {
-                ScrollArea::vertical()
-                    .id_salt("s3-scroll-nav")
-                    .show(ui, |ui| route = self.rail(ui));
+                crate::accessibility::region(
+                    ScrollArea::vertical()
+                        .id_salt("s3-scroll-nav")
+                        .show(ui, |ui| route = self.rail(ui)),
+                    ui,
+                    "Comparison navigation",
+                );
             });
         TopBottomPanel::top("s3-commands")
             .frame(
@@ -921,14 +925,18 @@ impl Workspace {
                 .resizable(false)
                 .frame(Frame::new().fill(WHITE).inner_margin(16))
                 .show(ctx, |ui| {
-                    ScrollArea::vertical()
-                        .id_salt((
-                            "s3-right",
-                            &review.focus.finding,
-                            &review.focus.element,
-                            review.grid_phase().map(|p| p as u8),
-                        ))
-                        .show(ui, |ui| self.inspector(ui, review));
+                    crate::accessibility::region(
+                        ScrollArea::vertical()
+                            .id_salt((
+                                "s3-right",
+                                &review.focus.finding,
+                                &review.focus.element,
+                                review.grid_phase().map(|p| p as u8),
+                            ))
+                            .show(ui, |ui| self.inspector(ui, review)),
+                        ui,
+                        "Comparison evidence",
+                    );
                 });
         }
         CentralPanel::default()
@@ -1017,7 +1025,7 @@ impl Workspace {
                         Some(_) => {}
                     }
                 }
-                ScrollArea::vertical()
+                crate::accessibility::region(ScrollArea::vertical()
                     .id_salt((
                         "s3-main",
                         &self.name,
@@ -1041,7 +1049,7 @@ impl Workspace {
                                 Pane::Table => self.table(ui),
                             });
                         }
-                    });
+                    }),ui,"Comparison results");
             });
         self.receiver(ctx);
         #[cfg(feature = "capture")]

@@ -1160,6 +1160,103 @@ impl App {
             });
         });
     }
+    fn select_map_member(&mut self, v: &Inspection, index: usize) {
+        let Some(m) = v.members.get(index) else {
+            return;
+        };
+        self.inspect_field(if v.scope == Audience::Full {
+            "bindings"
+        } else {
+            "members"
+        });
+        self.member = Some(m.member.clone());
+        self.role = Role::L1;
+        self.filter.clear();
+        self.focus = m
+            .from
+            .first()
+            .and_then(|x| x.split_once('-'))
+            .and_then(|(_, n)| n.parse().ok())
+            .map(|n| (Role::L1, n));
+    }
+
+    fn map_table(&mut self, ui: &mut Ui, v: &Inspection) {
+        let listener = frontend(v).unwrap_or_else(|| "Unresolved".to_string());
+        ui.horizontal_wrapped(|ui| {
+            if tab(
+                ui,
+                &format!("Virtual listener  {listener}"),
+                self.field == "listener",
+            )
+            .clicked()
+            {
+                self.inspect_field("listener");
+            }
+            if tab(
+                ui,
+                "Selected pool  Shop",
+                self.field == "members" && self.member.is_none(),
+            )
+            .clicked()
+            {
+                self.inspect_field("members");
+            }
+        });
+        if v.members.is_empty() {
+            let state = if v.field("members").is_some_and(|f| f.state == State::Exact) {
+                "Empty"
+            } else {
+                "Unknown"
+            };
+            if tab(ui, &format!("Membership  {state}"), self.field == "members").clicked() {
+                self.inspect_field("members");
+            }
+            return;
+        }
+        ui.label(small(
+            "Member  /  Instance  /  Workloads      F3 next   Shift+F3 previous",
+        ));
+        let mut table = ScrollArea::vertical()
+            .id_salt(("map-table", &v.identity))
+            .max_height(176.);
+        if let Some(back) = crate::accessibility::move_request(ui) {
+            let from = self
+                .member
+                .as_ref()
+                .and_then(|member| v.members.iter().position(|m| &m.member == member));
+            if let Some(index) = crate::accessibility::adjacent(v.members.len(), from, back) {
+                self.select_map_member(v, index);
+                let step = 29. + ui.spacing().item_spacing.y;
+                table = table.vertical_scroll_offset((index as f32 * step - 64.).max(0.));
+                ui.ctx().request_repaint();
+            }
+        }
+        crate::accessibility::region(
+            table.show_rows(ui, 29., v.members.len(), |ui, range| {
+                for index in range {
+                    let m = &v.members[index];
+                    let relation = match m.workloads.len() {
+                        0 if v.scope == Audience::Limited => "mapping omitted".to_owned(),
+                        0 => "mapping unknown".to_owned(),
+                        1 => m.workloads[0].clone(),
+                        _ => format!("Conflict: {}", m.workloads.join(" / ")),
+                    };
+                    let label = format!(
+                        "Member {} / {} / {relation}",
+                        m.member.native, m.member.instance
+                    );
+                    let selected = self.member.as_ref() == Some(&m.member);
+                    let key = Id::new(("map-member", &v.identity, &m.member));
+                    if crate::accessibility::table_row(ui, key, &label, selected).clicked() {
+                        self.select_map_member(v, index);
+                    }
+                }
+            }),
+            ui,
+            "Map member rows",
+        );
+    }
+
     fn diagram(&mut self, ui: &mut Ui, v: &Inspection) {
         let available = ui.available_width();
         let (r, _) = ui.allocate_exact_size(vec2(available, 146.), Sense::hover());
@@ -1204,7 +1301,7 @@ impl App {
             if node(
                 ui,
                 rect,
-                &format!("mb{i}"),
+                &format!("member-{:016x}", Id::new((&v.identity, &m.member)).value()),
                 &name,
                 if m.workloads.len() > 1 {
                     "Conflict"
@@ -1215,20 +1312,7 @@ impl App {
             )
             .clicked()
             {
-                self.inspect_field(if v.scope == Audience::Full {
-                    "bindings"
-                } else {
-                    "members"
-                });
-                self.member = Some(m.member.clone());
-                self.role = Role::L1;
-                self.filter.clear();
-                self.focus = m
-                    .from
-                    .first()
-                    .and_then(|x| x.split_once('-'))
-                    .and_then(|(_, n)| n.parse().ok())
-                    .map(|n| (Role::L1, n))
+                self.select_map_member(v, i);
             }
         }
         if !exists {
@@ -1292,11 +1376,23 @@ impl App {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| chip(ui, f.state));
             });
             ui.label(headline(&label, 22.));
-            self.diagram(ui, v);
-            if v.members.len() > 2 {
-                ui.label(small(
-                    "Diagram shows the first two. Inspect every row in the source ledger.",
-                ));
+            let switch = ui.make_persistent_id("map-as-table");
+            let mut as_table = ui
+                .ctx()
+                .data(|data| data.get_temp::<bool>(switch).unwrap_or_default());
+            if tab(ui, "Map table", as_table).clicked() {
+                as_table = !as_table;
+                ui.ctx().data_mut(|data| data.insert_temp(switch, as_table));
+            }
+            if as_table {
+                self.map_table(ui, v);
+            } else {
+                self.diagram(ui, v);
+                if v.members.len() > 2 {
+                    ui.label(small(
+                        "Diagram shows the first two. Map table lists every member.",
+                    ));
+                }
             }
             ui.horizontal_wrapped(|ui| {
                 for &(field, prefix) in &[
@@ -1636,7 +1732,9 @@ impl App {
                         .hint_text("Find ID or value"),
                 );
                 crate::accessibility::edit(&filter, "Find source ID or value");
-                if ui.is_enabled() && ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::F)) {
+                if ui.is_enabled()
+                    && crate::accessibility::shortcut(ui.ctx(), Modifiers::COMMAND, Key::F)
+                {
                     filter.request_focus();
                     filter.scroll_to_me(Some(Align::Center));
                 }
@@ -1670,20 +1768,7 @@ impl App {
             let mut list = ScrollArea::vertical()
                 .id_salt(("rows", self.role))
                 .max_height(255.);
-            let move_row = ui
-                .is_enabled()
-                .then(|| {
-                    ui.input_mut(|input| {
-                        if input.consume_key(Modifiers::SHIFT, Key::F3) {
-                            Some(true)
-                        } else if input.consume_key(Modifiers::NONE, Key::F3) {
-                            Some(false)
-                        } else {
-                            None
-                        }
-                    })
-                })
-                .flatten();
+            let move_row = crate::accessibility::move_request(ui);
             if let Some(back) = move_row {
                 let selected =
                     self.focus
@@ -1705,33 +1790,41 @@ impl App {
                 "{} matches   Ctrl+F to find   F3 next   Shift+F3 previous",
                 matches.len()
             )));
-            list.show_rows(ui, 29., matches.len(), |ui, range| {
-                for index in range {
-                    let n = matches.ordinal(index);
-                    ui.horizontal(|ui| {
-                        let row = record_at(sheet, n);
-                        if tab(
-                            ui,
-                            &format!("{}-{n}", self.role),
-                            self.focus == Some((self.role, n)),
-                        )
-                        .clicked()
-                        {
-                            self.focus = Some((self.role, n))
-                        }
-                        ui.label(body(ellipsis(
-                            &row.map(brief).unwrap_or_else(|| "Excluded row".into()),
-                            24,
-                        )));
-                        if let Some(reason) = event_conflict(v, self.role, n) {
-                            ui.label(small(format!("Conflict · {reason}")).color(RED));
-                        }
-                        if let Some(diag) = diagnostics_at(&sheet.diagnostics, n).next() {
-                            ui.label(small(&diag.reason).color(AMBER));
-                        }
-                    });
-                }
-            });
+            crate::accessibility::region(
+                list.show_rows(ui, 29., matches.len(), |ui, range| {
+                    for index in range {
+                        let n = matches.ordinal(index);
+                        ui.horizontal(|ui| {
+                            let row = record_at(sheet, n);
+                            if ui
+                                .push_id((&v.identity, self.role, n), |ui| {
+                                    tab(
+                                        ui,
+                                        &format!("{}-{n}", self.role),
+                                        self.focus == Some((self.role, n)),
+                                    )
+                                })
+                                .inner
+                                .clicked()
+                            {
+                                self.focus = Some((self.role, n))
+                            }
+                            ui.label(body(ellipsis(
+                                &row.map(brief).unwrap_or_else(|| "Excluded row".into()),
+                                24,
+                            )));
+                            if let Some(reason) = event_conflict(v, self.role, n) {
+                                ui.label(small(format!("Conflict · {reason}")).color(RED));
+                            }
+                            if let Some(diag) = diagnostics_at(&sheet.diagnostics, n).next() {
+                                ui.label(small(&diag.reason).color(AMBER));
+                            }
+                        });
+                    }
+                }),
+                ui,
+                "Source rows",
+            );
         });
     }
     fn record(&self, ui: &mut Ui, d: &Draft) {
@@ -2006,22 +2099,22 @@ impl eframe::App for App {
             }
             return;
         }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::O)) && self.work.is_none() {
+        if crate::accessibility::shortcut(ctx, Modifiers::COMMAND, Key::O) && self.work.is_none() {
             self.pick()
         }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::S)) && self.work.is_none() {
+        if crate::accessibility::shortcut(ctx, Modifiers::COMMAND, Key::S) && self.work.is_none() {
             self.save(ctx)
         }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Num1)) {
+        if crate::accessibility::shortcut(ctx, Modifiers::COMMAND, Key::Num1) {
             self.page = Page::Inspect;
         }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Num2)) {
+        if crate::accessibility::shortcut(ctx, Modifiers::COMMAND, Key::Num2) {
             self.page = Page::Sources;
         }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Num3)) {
+        if crate::accessibility::shortcut(ctx, Modifiers::COMMAND, Key::Num3) {
             self.page = Page::History;
         }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Num4)) {
+        if crate::accessibility::shortcut(ctx, Modifiers::COMMAND, Key::Num4) {
             self.page = Page::Share;
         }
         if self.work.is_some() {
@@ -2042,10 +2135,14 @@ impl eframe::App for App {
             .exact_width(202.)
             .frame(Frame::new().fill(NAVY).inner_margin(16))
             .show(ctx, |ui| {
-                ScrollArea::vertical()
-                    .id_salt("s1-scroll-nav")
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| self.rail(ui));
+                crate::accessibility::region(
+                    ScrollArea::vertical()
+                        .id_salt("s1-scroll-nav")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| self.rail(ui)),
+                    ui,
+                    "Workspace navigation",
+                );
             });
         TopBottomPanel::top("tools")
             .frame(
@@ -2063,9 +2160,13 @@ impl eframe::App for App {
                 .resizable(false)
                 .frame(Frame::new().fill(WHITE).inner_margin(19))
                 .show(ctx, |ui| {
-                    ScrollArea::vertical()
-                        .id_salt(("evidence", self.field, self.focus))
-                        .show(ui, |ui| self.inspector(ui, d));
+                    crate::accessibility::region(
+                        ScrollArea::vertical()
+                            .id_salt(("evidence", self.field, self.focus))
+                            .show(ui, |ui| self.inspector(ui, d)),
+                        ui,
+                        "Source details",
+                    );
                 });
         }
         CentralPanel::default()
@@ -2131,7 +2232,7 @@ impl eframe::App for App {
                         Page::Share => "Handoff",
                     };
                     let content=if stack_details {ScrollArea::both()}else{ScrollArea::vertical()};
-                    content.id_salt(title)
+                    crate::accessibility::region(content.id_salt(title)
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
                             if stack_details {ui.set_min_width(450.);}
@@ -2171,7 +2272,7 @@ impl eframe::App for App {
                                 ui.add_space(12.);
                                 card().show(ui,|ui|self.inspector(ui,d));
                             }
-                        });
+                        }),ui,"Active workspace");
                 } else if self.work.is_none() {
                     ui.label(headline("No applied revision", 26.));
                     if action(ui, "Retry example", true).clicked() {

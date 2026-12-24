@@ -1269,9 +1269,13 @@ impl Desk {
             .resizable(false)
             .frame(Frame::new().fill(NAVY).inner_margin(16))
             .show(ctx, |ui| {
-                ScrollArea::vertical()
-                    .id_salt("study-index")
-                    .show(ui, |ui| self.rail(ui));
+                crate::accessibility::region(
+                    ScrollArea::vertical()
+                        .id_salt("study-index")
+                        .show(ui, |ui| self.rail(ui)),
+                    ui,
+                    "Study navigation",
+                );
             });
         TopBottomPanel::top("s2_actions")
             .frame(
@@ -1287,9 +1291,13 @@ impl Desk {
                 .resizable(false)
                 .frame(Frame::new().fill(WHITE).inner_margin(17))
                 .show(ctx, |ui| {
-                    ScrollArea::vertical()
-                        .id_salt("s2-detail-inner")
-                        .show(ui, |ui| self.inspector(ui, r))
+                    crate::accessibility::region(
+                        ScrollArea::vertical()
+                            .id_salt("s2-detail-inner")
+                            .show(ui, |ui| self.inspector(ui, r)),
+                        ui,
+                        "Explanation details",
+                    )
                 });
         }
         CentralPanel::default()
@@ -1327,12 +1335,16 @@ impl Desk {
                     ui.add_space(8.);
                     self.tabs(ui, s);
                     ui.add_space(9.);
-                    ScrollArea::vertical()
-                        .id_salt(("s2_review", s.label(), &self.case))
-                        .show(ui, |ui| {
-                            self.observe_controls(ui, r);
-                            self.show_answer(ui, r);
-                        });
+                    crate::accessibility::region(
+                        ScrollArea::vertical()
+                            .id_salt(("s2_review", s.label(), &self.case))
+                            .show(ui, |ui| {
+                                self.observe_controls(ui, r);
+                                self.show_answer(ui, r);
+                            }),
+                        ui,
+                        "Study results",
+                    );
                 } else if let Some(value) = self.limited.clone() {
                     use twin_explain::case::Limited;
                     ui.label(headline("Limited evidence", 26.));

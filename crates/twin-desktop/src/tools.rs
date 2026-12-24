@@ -279,11 +279,15 @@ impl Panel {
             .resizable(false)
             .frame(Frame::new().fill(NAVY).inner_margin(14))
             .show(ctx, |ui| {
-                ScrollArea::vertical().id_salt("tools-nav").show(ui, |ui| {
-                    ui.add_enabled_ui(self.pending.is_none(), |ui| {
-                        request = self.nav(ui);
-                    });
-                });
+                crate::accessibility::region(
+                    ScrollArea::vertical().id_salt("tools-nav").show(ui, |ui| {
+                        ui.add_enabled_ui(self.pending.is_none(), |ui| {
+                            request = self.nav(ui);
+                        });
+                    }),
+                    ui,
+                    "Review tools navigation",
+                );
             });
         TopBottomPanel::top("tools-actions")
             .frame(
@@ -309,9 +313,9 @@ impl Panel {
                     ui.label(small("The previous display has been retained. Check your selection before trying again."));
                 }
                 if let Some(text)=&self.message {ui.label(body(text).color(BRAND));}
-            ScrollArea::vertical().id_salt(("tools-page",self.scroll)).show(ui,|ui|{
+            crate::accessibility::region(ScrollArea::vertical().id_salt(("tools-page",self.scroll)).show(ui,|ui|{
                 ui.add_enabled_ui(self.pending.is_none(),|ui|self.contents(ui));
-            });
+            }),ui,"Review tools results");
         });
         #[cfg(feature = "capture")]
         self.capture(ctx);

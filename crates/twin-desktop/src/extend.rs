@@ -105,7 +105,7 @@ fn decision_badge(ui: &mut Ui, decision: Decision) {
 }
 
 fn shortcut(ctx: &Context, modifiers: Modifiers, key: Key) -> bool {
-    ctx.input_mut(|i| i.modifiers.matches_exact(modifiers) && i.consume_key(modifiers, key))
+    crate::accessibility::shortcut(ctx, modifiers, key)
 }
 
 impl Workspace {
@@ -244,11 +244,11 @@ impl Workspace {
                 let report = applied.review.report();
                 // The outer scroll is a fallback for long statements or zoom.
                 // At ordinary sizes only the two evidence panes need scrolling.
-                ScrollArea::vertical().id_salt(("s4-content", &report.digest))
+                crate::accessibility::region(ScrollArea::vertical().id_salt(("s4-content", &report.digest))
                     .auto_shrink([false, false]).show(ui, |ui| {
                         summary(ui, report);
                         applied.inspector.show(ui, report, applied.review.raw());
-                    });
+                    }),ui,"Evaluation report");
             } else if self.pending.is_none() {
                 card().show(ui, |ui| {
                     fill(ui);

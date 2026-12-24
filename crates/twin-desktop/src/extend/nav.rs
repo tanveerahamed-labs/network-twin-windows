@@ -43,59 +43,63 @@ pub(super) fn rail(
     let compact = ui.available_height() < 760.;
     let row = if compact { 32. } else { 38. };
     let mut back = false;
-    ScrollArea::vertical().id_salt("s4-nav").show(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = if compact { 4. } else { 6. };
-        ui.horizontal(|ui| {
-            emblem(ui);
-            ui.label(headline("Network Twin", 18.).color(WHITE));
-        });
-        crate::accessibility::launcher(ui);
-        ui.add_space(4.);
-        ui.label(caption("S4    /    EXTEND").color(MINT));
-        ui.add_space(4.);
-        ui.add_enabled_ui(ready, |ui| {
-            for (i, kind) in STUDIES.into_iter().enumerate() {
-                let section = match i {
-                    0 => Some("EXPERIENCE"),
-                    3 => Some("EVIDENCE"),
-                    8 => Some("SCENARIOS"),
-                    _ => None,
-                };
-                if let Some(label) = section {
-                    ui.add_space(if compact { 5. } else { 9. });
-                    ui.label(caption(label).color(LIGHT));
-                }
-                let selected = current == Some(kind);
-                let r = link(ui, kind, heading(kind), selected, row).on_hover_text(format!(
-                    "Open the first synthetic example  ·  Ctrl+{}",
-                    shortcut_for(kind).map_or("?", |(_, key)| key)
-                ));
-                if r.clicked() && (!selected || current.is_none()) {
-                    *request = Some(first_example(kind));
-                }
-            }
-        });
-        ui.add_space(if compact { 10. } else { 16. });
-        ui.visuals_mut().widgets.noninteractive.bg_stroke =
-            Stroke::new(1_f32, Color32::from_rgb(54, 80, 99));
-        ui.separator();
-        ui.add_enabled_ui(ready, |ui| {
-            back = link(ui, "back", "S3   Compare", false, row)
-                .on_hover_text("Return to Compare. This review stays open.")
-                .clicked();
-        });
-        ui.add_space((ui.available_height() - 74.).max(8.));
-        Frame::new()
-            .fill(DEEP)
-            .corner_radius(8)
-            .inner_margin(Margin::symmetric(11, 8))
-            .show(ui, |ui| {
-                fill(ui);
-                ui.spacing_mut().item_spacing.y = 2.;
-                ui.label(headline("Offline  ·  Synthetic only", 13.).color(MINT));
-                ui.label(small("No device actions").color(LIGHT));
+    crate::accessibility::region(
+        ScrollArea::vertical().id_salt("s4-nav").show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = if compact { 4. } else { 6. };
+            ui.horizontal(|ui| {
+                emblem(ui);
+                ui.label(headline("Network Twin", 18.).color(WHITE));
             });
-    });
+            crate::accessibility::launcher(ui);
+            ui.add_space(4.);
+            ui.label(caption("S4    /    EXTEND").color(MINT));
+            ui.add_space(4.);
+            ui.add_enabled_ui(ready, |ui| {
+                for (i, kind) in STUDIES.into_iter().enumerate() {
+                    let section = match i {
+                        0 => Some("EXPERIENCE"),
+                        3 => Some("EVIDENCE"),
+                        8 => Some("SCENARIOS"),
+                        _ => None,
+                    };
+                    if let Some(label) = section {
+                        ui.add_space(if compact { 5. } else { 9. });
+                        ui.label(caption(label).color(LIGHT));
+                    }
+                    let selected = current == Some(kind);
+                    let r = link(ui, kind, heading(kind), selected, row).on_hover_text(format!(
+                        "Open the first synthetic example  ·  Ctrl+{}",
+                        shortcut_for(kind).map_or("?", |(_, key)| key)
+                    ));
+                    if r.clicked() && (!selected || current.is_none()) {
+                        *request = Some(first_example(kind));
+                    }
+                }
+            });
+            ui.add_space(if compact { 10. } else { 16. });
+            ui.visuals_mut().widgets.noninteractive.bg_stroke =
+                Stroke::new(1_f32, Color32::from_rgb(54, 80, 99));
+            ui.separator();
+            ui.add_enabled_ui(ready, |ui| {
+                back = link(ui, "back", "S3   Compare", false, row)
+                    .on_hover_text("Return to Compare. This review stays open.")
+                    .clicked();
+            });
+            ui.add_space((ui.available_height() - 74.).max(8.));
+            Frame::new()
+                .fill(DEEP)
+                .corner_radius(8)
+                .inner_margin(Margin::symmetric(11, 8))
+                .show(ui, |ui| {
+                    fill(ui);
+                    ui.spacing_mut().item_spacing.y = 2.;
+                    ui.label(headline("Offline  ·  Synthetic only", 13.).color(MINT));
+                    ui.label(small("No device actions").color(LIGHT));
+                });
+        }),
+        ui,
+        "Workspaces",
+    );
     back
 }
 
