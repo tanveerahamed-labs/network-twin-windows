@@ -238,3 +238,29 @@ fn publication_is_exclusive_complete_and_rechecked() -> Result<()> {
     assert_eq!(dir.names(2)?, ["short.public", "test.public"]);
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn interrupted_publication_preserves_unfinished_and_refused_entries() -> Result<()> {
+    use std::{fs, os::unix::fs::symlink};
+    let path = input::private_temp().join(format!("abandon-{}", std::process::id()));
+    fs::create_dir(&path)?;
+    let dir = Dir::open(&path)?;
+    let abandoned = path.join(".intake-abandoned.part");
+    fs::write(&abandoned, b"incomplete")?;
+    let result = publish_new(&dir, "card.public", |file| {
+        file.write_all(b"partial")?;
+        file.sync_all()?;
+        assert!(!path.join("card.public").try_exists()?);
+        anyhow::bail!("interrupted")
+    });
+    assert_eq!(result.unwrap_err().to_string(), "interrupted");
+    assert_eq!(dir.names(1)?, [".intake-abandoned.part"]);
+    let blocked = path.join("card.public");
+    symlink(&abandoned, &blocked)?;
+    assert!(public_file(&dir, "card.public", b"expected").is_err());
+    assert!(blocked.is_symlink());
+    assert_eq!(fs::read(&abandoned)?, b"incomplete");
+    assert_eq!(dir.names(2)?.len(), 2);
+    Ok(())
+}

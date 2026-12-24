@@ -120,6 +120,11 @@ impl Dir {
             _locks: locks,
         })
     }
+    #[cfg(target_os = "linux")]
+    pub(crate) fn handle(&self) -> &File {
+        // open rejects roots and retains one file per normal component.
+        self._locks.last().expect("checked directory")
+    }
     pub fn names(&self, max: usize) -> Result<Vec<String>> {
         let mut names = vec![];
         for e in self.path.read_dir()? {
@@ -391,6 +396,11 @@ pub fn stage_conversation(path: &Path) -> Result<Sources> {
 /// down so no directory writable by another account controls the next lookup.
 #[cfg(target_os = "linux")]
 pub fn private_directory(path: &Path) -> Result<PathBuf> {
+    Ok(private_handle(path)?.path)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn private_handle(path: &Path) -> Result<Dir> {
     use std::os::unix::fs::MetadataExt;
     let text = path.to_str().context("private path must be UTF-8")?;
     ensure!(
@@ -427,7 +437,7 @@ pub fn private_directory(path: &Path) -> Result<PathBuf> {
             );
         }
     }
-    Ok(Dir::open(path)?.path)
+    Dir::open(path)
 }
 
 /// Check the configured scratch base before creating any child.

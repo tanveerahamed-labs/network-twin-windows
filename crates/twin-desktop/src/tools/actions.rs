@@ -167,7 +167,7 @@ impl Panel {
                     ui.label(small(if cfg!(target_os = "linux") { "Portable UTC only · named Windows zones unavailable" } else { "Windows rules" }));
                     for (label,zone) in [("Computer",None),("UTC",Some("UTC")),("Eastern",Some("Eastern Standard Time")),("Pacific",Some("Pacific Standard Time"))]{
                         if cfg!(target_os = "linux") && zone != Some("UTC") { continue; }
-                        let selected=page.zone_request.as_deref()==zone;
+                        let selected=cfg!(target_os = "linux") || page.zone_request.as_deref()==zone;
                         if tab(ui,label,selected).clicked(){
                             let mut next=page.as_ref().clone();
                             self.run(ui.ctx(),false,move |_|{
@@ -274,6 +274,8 @@ impl Panel {
                 .parent()
                 .context("missing exercise directory")?
                 .join("examples/t1/x10-limited");
+            #[cfg(target_os = "linux")]
+            let profile = twin_runtime::input::private_directory(&profile)?;
             let req = replay::Request {
                 bundle: &folder.join("bundle"),
                 authority: &folder.join("authority"),

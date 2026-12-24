@@ -163,7 +163,11 @@ pub(super) fn show(ui: &mut Ui, r: &Report, p: &Projection) {
         } else {
             ui.label(
                 headline(
-                    "Windows timestamps do not match this report. Showing UTC only.",
+                    if cfg!(target_os = "linux") {
+                        "Portable display mismatch. Showing the original UTC instants only."
+                    } else {
+                        "Windows timestamps do not match this report. Showing UTC only."
+                    },
                     14.,
                 )
                 .color(RED),

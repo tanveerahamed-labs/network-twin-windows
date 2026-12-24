@@ -24,7 +24,7 @@ fn attempt_directory() -> Result<Dir> {
     {
         let path = std::env::var_os("TWIN_ATTEMPTS")
             .ok_or_else(|| anyhow::anyhow!("TWIN_ATTEMPTS is required"))?;
-        Dir::open(&input::private_directory(std::path::Path::new(&path))?)
+        input::private_handle(std::path::Path::new(&path))
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     anyhow::bail!("private attempts unsupported on this platform")
@@ -89,41 +89,50 @@ fn publish(dir: &Dir, object: &str, data: &[u8]) -> Result<()> {
 }
 #[cfg(target_os = "linux")]
 fn publish(dir: &Dir, object: &str, data: &[u8]) -> Result<()> {
-    use rustix::fs::{RenameFlags, renameat_with};
-    use std::{fs, io::Seek, os::unix::fs::OpenOptionsExt};
-
-    // Publish one fully verified inode without overwriting another winner.
-    let parent = File::open(&dir.path)?;
-    let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-    let id = SERIAL.fetch_add(1, Ordering::Relaxed);
-    let part = dir
-        .path
-        .join(format!(".intake-{}-{nonce}-{id}.part", std::process::id()));
-    let mut file = OpenOptions::new()
-        .create_new(true)
-        .read(true)
-        .write(true)
-        .mode(0o600)
-        .open(&part)?;
-    let mut prepare = || -> Result<()> {
+    use std::io::Seek;
+    publish_new(dir, object, |file| {
         file.write_all(data)?;
         file.sync_all()?;
         file.rewind()?;
-        ensure!(
-            input::read_pinned(&file, data.len())? == data,
-            "incomplete public archive"
-        );
-        Ok(())
-    };
-    let result = prepare().and_then(|()| {
-        match renameat_with(&parent, &part, &parent, object, RenameFlags::NOREPLACE) {
+        verify_public(file, data)
+    })
+}
+
+/// Prepare a private file under the checked directory handle. A concurrent
+/// winner is never overwritten. The caller reopens and verifies its bytes.
+#[cfg(target_os = "linux")]
+fn publish_new(
+    dir: &Dir,
+    object: &str,
+    prepare: impl FnOnce(&mut File) -> Result<()>,
+) -> Result<()> {
+    use rustix::fs::{AtFlags, Mode, OFlags, RenameFlags, openat, renameat_with, unlinkat};
+    let parent = dir.handle();
+    let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+    let id = SERIAL.fetch_add(1, Ordering::Relaxed);
+    let part = format!(".intake-{}-{nonce}-{id}.part", std::process::id());
+    let flags = OFlags::CREATE | OFlags::EXCL | OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOFOLLOW;
+    let mut file = File::from(openat(
+        parent,
+        part.as_str(),
+        flags,
+        Mode::RUSR | Mode::WUSR,
+    )?);
+    let result = prepare(&mut file).and_then(|()| {
+        match renameat_with(
+            parent,
+            part.as_str(),
+            parent,
+            object,
+            RenameFlags::NOREPLACE,
+        ) {
             Ok(()) => Ok(true),
             Err(rustix::io::Errno::EXIST) => Ok(false),
             Err(e) => Err(e.into()),
         }
     });
     if !matches!(result, Ok(true)) {
-        fs::remove_file(&part)?;
+        unlinkat(parent, part.as_str(), AtFlags::empty())?;
     }
     result?;
     parent.sync_all()?;

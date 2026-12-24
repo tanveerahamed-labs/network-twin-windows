@@ -54,7 +54,7 @@ enum Job {
     Save(Draft, PathBuf, Bookmark),
     Export(Draft, PathBuf),
     Compare(PathBuf),
-    Issue(Draft, PathBuf, PathBuf),
+    Issue(Draft, PathBuf, Option<PathBuf>),
 }
 struct Resume {
     path: PathBuf,
@@ -262,6 +262,7 @@ fn perform(task: Job, stop: &AtomicBool) -> Result<Return, String> {
                     let base = root.join("t1").join(label);
                     (base.join("bundle"), base.join("authority"))
                 };
+                let profile = verified::checked_profile(profile.as_deref())?;
                 let request = twin_runtime::replay::Request {
                     bundle: &approval,
                     authority: &authority,
@@ -2138,7 +2139,7 @@ impl Drop for App {
 
 fn main() -> eframe::Result {
     #[cfg(not(windows))]
-    if !cfg!(target_os = "linux") || verified::profile().as_os_str().is_empty() {
+    if !cfg!(target_os = "linux") || verified::configured_profile().is_none() {
         eprintln!("Diagnostic desktop requires Linux and a private TWIN_PROFILE directory");
         std::process::exit(1);
     }
