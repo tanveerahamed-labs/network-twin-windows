@@ -81,6 +81,7 @@ pub fn configure(ctx: &Context) {
         .text_styles
         .insert(TextStyle::Button, FontId::proportional(14.));
     ctx.set_style(style);
+    crate::accessibility::install(ctx);
 }
 pub fn card() -> Frame {
     Frame::new()
@@ -117,16 +118,19 @@ pub fn action(ui: &mut Ui, text: &str, primary: bool) -> Response {
     if primary {
         b = b.fill(BRAND).stroke(Stroke::NONE)
     }
-    ui.add(b).on_hover_cursor(CursorIcon::PointingHand)
+    let response = ui.add(b);
+    crate::accessibility::record(&response, text);
+    response.on_hover_cursor(CursorIcon::PointingHand)
 }
 pub fn tab(ui: &mut Ui, text: &str, sel: bool) -> Response {
-    ui.add(
+    let response = ui.add(
         Button::new(headline(text, 13.).color(if sel { BRAND } else { MUTED }))
             .fill(if sel { ICE } else { Color32::TRANSPARENT })
             .stroke(Stroke::NONE)
             .corner_radius(6),
-    )
-    .on_hover_cursor(CursorIcon::PointingHand)
+    );
+    crate::accessibility::choice(&response, text, sel);
+    response.on_hover_cursor(CursorIcon::PointingHand)
 }
 pub fn nav(ui: &mut Ui, item: &str, sel: bool) -> Response {
     let c = if sel {
@@ -148,8 +152,9 @@ pub fn nav(ui: &mut Ui, item: &str, sel: bool) -> Response {
     }
     if r.hovered() {
         ui.painter()
-            .rect_stroke(r.rect, 7, Stroke::new(1.0_f32, BRAND), StrokeKind::Inside);
+            .rect_stroke(r.rect, 7, Stroke::new(1.0_f32, MINT), StrokeKind::Inside);
     }
+    crate::accessibility::choice(&r, item, sel);
     r.on_hover_cursor(CursorIcon::PointingHand)
 }
 pub fn emblem(ui: &mut Ui) {
@@ -234,8 +239,13 @@ pub fn node(ui: &mut Ui, rect: Rect, id: &str, name: &str, kind: &str, active: b
         INK,
     );
     r.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("{kind} {name}"))
+        egui::WidgetInfo::labeled(
+            egui::WidgetType::Button,
+            ui.is_enabled(),
+            format!("{kind} {name}"),
+        )
     });
+    crate::accessibility::choice(&r, &format!("{kind} {name}"), active);
     let response = r.on_hover_cursor(CursorIcon::PointingHand);
     if name.chars().count() > max.saturating_sub(2) {
         response.on_hover_text(name)
