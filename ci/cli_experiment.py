@@ -1,73 +1,99 @@
-"""Reproduce the two archived S1 CLI hashes with only Cargo selection varied."""
+"""Compare independent ordinary desktop builds, retaining both products on a disposable VM."""
 from pathlib import Path
-import json
+import re
 import sys
+import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import qualify as q
 from worker_image import fingerprint
 
-ALONE = "18784ce656115737ec7d076f73ac1e512bacd867e4e19211f7f2782ff382322d"
-PACKAGED = "d80d1987eff941649ed4e11e9a07b1676385cdbd88f7c34b66ecc4f8549b3740"
+
+def sections(data):
+    return {s[0]: s[3] for s in data["sections"]}
 
 
-def measure(name, args, markers):
-    text = q.execute(name, ["cargo", "build", "--locked", "--offline", "-j", "2",
-                            "--message-format=json", *args], extra=markers)
-    artifacts = [json.loads(line) for line in text.splitlines() if line.strip()]
-    q.require(artifacts[-1].get("reason") == "build-finished" and artifacts[-1].get("success") is True, "Incomplete build")
-    features = {}
-    cli = q.target/"debug"/"twin.exe"
-    selected = []
-    for msg in artifacts:
-        if msg.get("reason") != "compiler-artifact":
+def compare_bytes(key, left, right):
+    a = left.read_bytes()
+    b = right.read_bytes()
+    x, y = [fingerprint(p, q.root) for p in (left, right)]
+    for n, value in enumerate([x, y], 1):
+        q.report("FRONTEND", role=key, sample=n, **value)
+    diffs = [k for k in sections(x) if sections(x)[k] != sections(y).get(k)]
+    groups = []
+    total = 0
+    end = -2
+    for offset, (old, new) in enumerate(zip(a,b)):
+        if old == new:
             continue
-        target = msg["target"]
-        if msg.get("executable") and Path(msg["executable"]) == cli:
-            selected.append(msg)
-        if "lib" in target["kind"] or "proc-macro" in target["kind"]:
-            key = (msg["package_id"], target["name"])
-            features.setdefault(key, set()).add(tuple(sorted(msg["features"])))
-    q.require(len(selected) == 1 and features, "Missing CLI or dependency records")
-    image = fingerprint(cli, q.root)
-    q.report("CLI_SAMPLE", label=name, args=args, fresh=selected[0]["fresh"],
-             target_features=selected[0]["features"], deps=len(features), **image)
-    q.require(image["coff_time"] == int(q.environment["SOURCE_DATE_EPOCH"])
-              and image["checksum_valid"] and image["raw_sha256"] == q.sha(cli), "Invalid CLI")
-    return image["raw_sha256"], features
+        total += 1
+        if offset != end + 1:
+            if len(groups) < 30:
+                groups.append([offset, 1])
+        elif groups and groups[-1][0]+groups[-1][1]==offset:
+            groups[-1][1]+=1
+        end=offset
+    hints=[]
+    for start, width in groups[:10]:
+        neighborhood = a[max(start-70,0):start+70]
+        roles = [s[0] for s in x["sections"] if s[1]<=start<s[1]+s[2]]
+        hints.append([start,width,roles or ["outside sections"],
+                      bool(re.search(rb"(?i)rustc[a-zA-Z0-9]{4,}",neighborhood)),
+                      b"__head" in neighborhood, b".dll" in neighborhood,
+                      bool(re.search(rb"(?i)ntw-s1-verified",neighborhood))])
+    q.report("DIFFERENCE", role=key, common_length_differences=total, length_delta=len(b)-len(a),
+             changed_sections=diffs, groups=groups, hints=hints, identical=a==b)
+
+
+def objects(path):
+    return {p.name:q.sha(p) for p in (path/"debug"/"deps").iterdir()
+            if p.suffix in (".rlib",".rmeta",".dll",".exe") and p.is_file()}
 
 
 def main():
     q.initialize(("probe",))
-    q.require(q.stage == "S1", "Use the pinned S1 experiment")
+    q.require(q.stage == "S1", "Use S1")
     q.set_build_time()
-    markers = q.build_inputs()
-    single = ["-p", "twin-cli"]
-    both = [*single, "-p", "twin-desktop"]
-    a, features_a = measure("alone-before", single, markers)
-    b, features_b = measure("paired-before", both, markers)
-    changes = []
-    for key in sorted(features_a.keys() & features_b.keys()):
-        if features_a[key] == features_b[key]:
-            continue
-        added = sorted(set().union(*features_b[key]) - set().union(*features_a[key]))
-        lost = sorted(set().union(*features_a[key]) - set().union(*features_b[key]))
-        if added or lost:
-            changes.append(key[1])
-            q.report("FEATURE", dependency=key[1], added=added, removed=lost)
-    # Target only the CLI while retaining the same two package selections.
-    c, _ = measure("both-cli-only", [*both, "--bin", "twin"], markers)
-    again_a, _ = measure("alone-after", single, markers)
-    again_b, _ = measure("paired-after", both, markers)
-    folder, parts = q.package(q.xtask("ordinary", "build"), "ordinary")
-    q.verify_marker(parts, markers)
+    first_inputs=q.build_inputs()
+    q.warm(first_inputs, "ordinary")
+    first_dir, first_parts=q.package(q.xtask("build","build"),"first")
+    q.verify_marker(first_parts,first_inputs)
+    old=objects(q.target)
+    # Preserve only this job's newly built target. No files from the checkout move.
+    kept=q.root/"first-output"
+    q.require(q.root==Path("C:/ntw-S1-verified") and q.root.resolve()==q.root
+              and q.target.resolve()==q.target==q.root/"t" and kept.resolve()==kept
+              and not kept.exists() and first_dir.parent.parent==q.target, "Wrong scratch root")
+    for attempt in range(4):
+        try:
+            q.target.rename(kept)
+            break
+        except PermissionError:
+            if attempt == 3:
+                raise
+            time.sleep(1)
+    q.fresh(q.target)
+    q.command("second-readers","cargo","build","--locked","--offline","--jobs","2",
+              "--profile","reader","--target",q.WASM,"-p","twin-reader")
+    q.command("second-worker","cargo","build","--locked","--offline","--jobs","2","-p","twin-worker")
+    q.require(q.sha(q.target/"debug"/"twin-worker.exe")==first_inputs["TWIN_WORKER_PIN"]
+              and q.sha(q.target/q.WASM/"reader"/"twin_reader.wasm")==first_inputs["TWIN_MODULE_PIN"],
+              "Independent worker/reader mismatch")
+    q.command("second-ordinary","cargo","build","--locked","--offline","-j","2",
+              "-p","twin-cli","-p","twin-desktop",extra=first_inputs)
+    second_dir, second_parts=q.package(q.xtask("second-build","build"),"second")
+    q.verify_marker(second_parts,first_inputs)
+    new=objects(q.target)
+    changed=sorted(name for name in old.keys() & new.keys() if old[name]!=new[name])
+    q.report("OBJECTS", first_count=len(old), second_count=len(new),
+             missing=sorted(old.keys()-new.keys())[:20], new=sorted(new.keys()-old.keys())[:20],
+             changed=changed[:55], count=len(changed))
+    for name in ("twin.exe","NetworkTwin.exe"):
+        compare_bytes(name, kept/"pairs"/first_dir.name/name,second_dir/name)
     q.verify_sources("after")
-    q.report("EXPERIMENT", alone=a, together=b, only_binary=c, repeated_alone=again_a,
-             repeated_together=again_b, verified_cli=parts["twin.exe"], pair=folder.name,
-             changed_features=sorted(set(changes)), commit=q.spec["head"])
-    q.require(a == again_a == ALONE and b == again_b == parts["twin.exe"] == PACKAGED,
-              "The historical split was not reproduced")
+    q.report("EXPERIMENT", first=first_dir.name, second=second_dir.name,
+             identical=first_parts==second_parts, commit=q.spec["head"])
 
 
-if __name__ == "__main__":
+if __name__=="__main__":
     main()
