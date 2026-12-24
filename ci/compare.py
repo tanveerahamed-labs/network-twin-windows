@@ -64,6 +64,21 @@ def check_reference(common, reference):
                "Standalone build disagrees on " + key)
 
 
+def check_inputs(common, inputs, worker_run):
+    expect(set(inputs) == {"control", "run", "stages"}
+           and set(inputs["stages"]) == {"S1", "S2", "S3", "S4"}, "Input reference schema")
+    expect(re.fullmatch("[1-9][0-9]+", inputs["run"])
+           and inputs["run"] not in (worker_run, common["run"])
+           and re.fullmatch("[0-9a-f]{40}", inputs["control"]), "Independent input build required")
+    fields = {"commit", "worker", "reader"}
+    if common["stage"] == "S4":
+        fields.add("extension")
+    expected = inputs["stages"][common["stage"]]
+    expect(set(expected) == fields, "Input reference fields")
+    for key in sorted(fields):
+        expect(common[key] == expected[key], "Input build disagrees on " + key)
+
+
 def main():
     env = os.environ
     expect(env.get("GITHUB_REPOSITORY_ID") == "1509603043"
@@ -80,7 +95,9 @@ def main():
                      stage, env["GITHUB_RUN_ID"], env["GITHUB_SHA"], spec, epoch)
     reference = strict_json(Path(__file__).with_name("worker-pins.json").read_text("utf8"))
     check_reference(common, reference)
-    print("NT MATCH", encode({**common, "reference_run": reference["run"]}))
+    inputs = strict_json(Path(__file__).with_name("reader-pins.json").read_text("utf8"))
+    check_inputs(common, inputs, reference["run"])
+    print("NT MATCH", encode({**common, "reference_run": reference["run"], "input_run": inputs["run"]}))
 
 
 if __name__ == "__main__":

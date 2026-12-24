@@ -20,6 +20,11 @@ def main():
                   compiler=q.compiler_sha, epoch=stamp, worker=worker, length=exe.stat().st_size)
     compare.check_reference(common, reference)
     q.require(q.sha(exe) == worker, "Worker changed")
+    anchors = compare.strict_json(Path(__file__).with_name("reader-pins.json").read_text("utf8"))
+    common["reader"] = inputs["TWIN_MODULE_PIN"]
+    if q.stage == "S4":
+        common["extension"] = inputs["TWIN_EXTEND_PIN"]
+    compare.check_inputs(common, anchors, reference["run"])
     q.verify_sources("after")
     q.report("REPLAY", stage=q.stage, commit=q.spec["head"], control=os.environ["GITHUB_SHA"],
              run=os.environ["GITHUB_RUN_ID"], worker=worker, compiler=q.compiler_sha,

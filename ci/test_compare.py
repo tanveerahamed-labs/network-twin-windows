@@ -22,6 +22,11 @@ class ReceiptTests(unittest.TestCase):
         self.ref = dict(control="c"*40, run="123", stages={
             stage: {k: self.left[k] for k in relevant} for stage in ("S1", "S2", "S3", "S4")})
 
+        self.inputs = dict(control="b"*40, run="321", stages={
+            st: {k: self.left[k] for k in ("commit", "worker", "reader")}
+            for st in ("S1", "S2", "S3", "S4")})
+        self.inputs["stages"]["S4"]["extension"] = self.left["extension"]
+
     def paired(self):
         return compare.compare(self.left, self.right, *self.args)
 
@@ -82,6 +87,23 @@ class ReceiptTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     compare.compare(self.left, compare.strict_json(text), *self.args)
 
+    def test_matching_wrong_readers(self):
+        for name in ("reader", "extension"):
+            wrong = dict(self.paired(), **{name: "0"*64})
+            with self.assertRaises(ValueError):
+                compare.check_inputs(wrong, self.inputs, self.ref["run"])
+
+    def test_inputs_must_be_a_separate_run(self):
+        for run in (self.ref["run"], self.left["run"]):
+            with self.assertRaises(ValueError):
+                compare.check_inputs(self.paired(), dict(self.inputs, run=run), self.ref["run"])
+
+    def test_same_worker_for_reader_and_reference(self):
+        compare.check_inputs(self.paired(), self.inputs, self.ref["run"])
+        self.inputs["stages"]["S4"]["worker"] = "a"*64
+        with self.assertRaises(ValueError):
+            compare.check_inputs(self.paired(), self.inputs, self.ref["run"])
+
     def test_stages_with_one_reader(self):
         for st in ("S1", "S2", "S3"):
             left = dict(self.left, stage=st)
@@ -89,6 +111,7 @@ class ReceiptTests(unittest.TestCase):
             del left["extension"], right["extension"]
             common = compare.compare(left, right, st, *self.args[1:])
             compare.check_reference(common, self.ref)
+            compare.check_inputs(common, self.inputs, self.ref["run"])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,27 @@
+{
+  "control": "f2c9b01ffbec668780761ead830abf6e0fdc2877",
+  "run": "51550823809",
+  "stages": {
+    "S1": {
+      "commit": "49d8a90af8f4654b74fd11426a3ea13f832ff38f",
+      "reader": "26ffd759c5668842789f4f2ae161dbebecda5147ad5abe244b31d8f0efd7386e",
+      "worker": "d538a141914146317e83f6538cad463294959e792828d6aff95be3b75f305c60"
+    },
+    "S2": {
+      "commit": "97b62c34afa97f81652d6f8c65de73560ddb4f06",
+      "reader": "2076a586d5fe83c8d480828a438828c06b2f3f2196f862552c5f63c90a8161cd",
+      "worker": "cc392f80b601efd035b90b975af00eaaa931eaafd31a653a4f3ea036dc256dd0"
+    },
+    "S3": {
+      "commit": "1cedaf0eccce02ba5514a70cd122c5c48605da54",
+      "reader": "cee225eb23693916395b9d0fe8376e83710e5d92e6d7127287b533e2ea032bb6",
+      "worker": "791f705f809ec39bafbadf5859a714190b103404f006996fbbe07439d51a0c64"
+    },
+    "S4": {
+      "commit": "47685f35b5203809b8d05d4855766395ff133102",
+      "extension": "2970264f8b5b4dc2b8c8f56b07ab3022845a3688ec5904b6981f92d2dd13340e",
+      "reader": "ad5dbde8ca3e0070c5bf81730615af1fde257f7a674fd3ae39a9ebd0fb0edd39",
+      "worker": "f31645c2551f3099849e9495db1d59adac3f15e93c0af88ec7d8f565ad5e3e0c"
+    }
+  }
+}
