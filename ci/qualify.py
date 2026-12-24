@@ -10,6 +10,9 @@ import sys
 import time
 import tomllib
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from worker_image import fingerprint
+
 HOST = "x86_64-pc-windows-gnu"
 WASM = "wasm32-unknown-unknown"
 TOOLCHAIN = "1.100.1-" + HOST
@@ -131,6 +134,7 @@ def verify_sources(phase):
 
 
 def prepare():
+    global compiler_sha
     fresh(root/"cargo")
     fresh(root/"rust")
     fresh(target)
@@ -148,8 +152,9 @@ def prepare():
     environment["PATH"] = os.pathsep.join([str(p) for p in tools] + [environment["PATH"]])
     version = command("compiler", "rustc", "-vV")
     require("release: 1.100.1" in version and "host: "+HOST in version, "Unexpected Windows compiler")
+    compiler_sha = sha(folder/"bin"/"rustc.exe")
     report("COMPILER", host=HOST, version=version.splitlines()[0],
-           cargo=command("cargo-version","cargo","-V"), compiler_sha256=sha(folder/"bin"/"rustc.exe"))
+           cargo=command("cargo-version","cargo","-V"), compiler_sha256=compiler_sha)
     # This is the only dependency download. Build, test and lint run offline.
     command("fetch", "cargo", "fetch", "--locked", "--target", HOST, "--target", WASM, timeout=240)
     environment["CARGO_NET_OFFLINE"] = "true"
@@ -373,6 +378,49 @@ def field_workload(folder):
 
 
 
+def set_build_time():
+    # The repair is pinned and its Git timestamp is identical in all checkouts.
+    raw = command("source-time", "git", "show", "-s", "--format=%ct", spec["head"])
+    require(re.fullmatch("[0-9]{1,10}", raw) and 0 < int(raw) < 2**32, "Invalid commit time")
+    environment["SOURCE_DATE_EPOCH"] = raw
+    report("RECIPE", epoch=int(raw), stage=stage, root=root.name, commit=spec["head"])
+
+
+def build_worker():
+    command("worker","cargo","build","--locked","--offline","--jobs","2","-p","twin-worker")
+    worker = target/"debug"/"twin-worker.exe"
+    image = fingerprint(worker, root)
+    report("IMAGE", stage=stage, **image)
+    require(image["coff_time"] == int(environment["SOURCE_DATE_EPOCH"]), "Worker link time drifted")
+    require(image["checksum_valid"] and image["raw_sha256"] == sha(worker), "Invalid worker image")
+    return image["raw_sha256"]
+
+
+def emit_receipt(lane, folder, markers):
+    # Measure the exact file that the Windows tests ran. No rewriting or exclusions.
+    path = folder/"twin-worker.exe"
+    require(path.resolve(strict=True) == path and path.is_file(), "Missing staged worker")
+    image = fingerprint(path, root)
+    epoch = int(environment["SOURCE_DATE_EPOCH"])
+    require(image["checksum_valid"] and image["coff_time"] == epoch, "Unexpected staged header")
+    require(image["raw_sha256"] == sha(path) == markers["TWIN_WORKER_PIN"], "Worker changed")
+    require(sha(folder/"orders-reader.wasm") == markers["TWIN_MODULE_PIN"], "Reader changed")
+    runner = os.environ["RUNNER_NAME"]
+    require(bool(runner), "Missing runner identity")
+    receipt = dict(lane=lane, stage=stage, run=os.environ["GITHUB_RUN_ID"],
+                   control=os.environ["GITHUB_SHA"], commit=spec["head"], tree=spec["tree"],
+                   inventory=spec["source_sha256"], lock=spec["lock_sha256"],
+                   runner=digest(runner.encode()), compiler=compiler_sha,
+                   worker=image["raw_sha256"], length=image["bytes"], raw=True,
+                   epoch=epoch, time=image["coff_time"], reader=markers["TWIN_MODULE_PIN"])
+    if stage == "S4":
+        require(sha(folder/"extend-reader.wasm") == markers["TWIN_EXTEND_PIN"], "Extension changed")
+        receipt["extension"] = markers["TWIN_EXTEND_PIN"]
+    report("RECEIPT", **receipt)
+    with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf8", newline="\n") as output:
+        output.write(lane + "=" + json.dumps(receipt, separators=(",", ":"), sort_keys=True) + "\n")
+
+
 def build_inputs():
     # Only populate this job's target directory. The unchanged xtask restages and repins.
     packages = ["-p", "twin-reader"]
@@ -380,9 +428,9 @@ def build_inputs():
         packages.extend(["-p", "twin-extend"])
     command("readers","cargo","build","--locked","--offline","--jobs","2",
             "--profile","reader","--target",WASM,*packages)
-    command("worker","cargo","build","--locked","--offline","--jobs","2","-p","twin-worker")
+    worker_pin = build_worker()
     modules = target / WASM / "reader"
-    markers={"TWIN_WORKER_PIN":sha(target/"debug"/"twin-worker.exe"),
+    markers={"TWIN_WORKER_PIN":worker_pin,
              "TWIN_MODULE_PIN":sha(modules/"twin_reader.wasm")}
     if stage=="S4":
         markers["TWIN_EXTEND_PIN"]=sha(modules/"twin_extend.wasm")
@@ -446,7 +494,7 @@ def run_native(inputs, gate):
     require(inventory(folder)==before,"Staged diagnostic changed")
 
 
-def initialize():
+def initialize(lanes=("native", "package")):
     global root, control, stage, spec, source, trial, target, environment
     require(os.name=="nt" and os.environ.get("GITHUB_ACTIONS")=="true" and
             os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted" and
@@ -455,7 +503,7 @@ def initialize():
             "Hosted private Windows jobs only")
     stage=sys.argv[1]
     lane=sys.argv[3]
-    require(lane in ("native","package"),"Invalid job type")
+    require(lane in lanes,"Invalid job type")
     require(stage in ("S1","S2","S3","S4") and sys.version_info >= (3,11), "Invalid stage or runtime")
     root=Path(sys.argv[2]).resolve(strict=True)
     require(root==Path("C:/ntw-"+stage+"-verified") and root.drive=="C:", "Unexpected scratch root")
@@ -478,6 +526,7 @@ def initialize():
 def main():
     global binary
     lane=initialize()
+    set_build_time()
     issues=[]
     def gate(name, fn):
         try:
@@ -495,6 +544,7 @@ def main():
         verify_sources("after")
         report("SUMMARY",stage=stage,lane=lane,commit=spec["head"],failures=issues)
         require(not issues,"Unresolved checks "+",".join(issues))
+        emit_receipt(lane, root/"native", inputs)
         return
     warm(inputs,"ordinary")
     ordinary=xtask("build","build")
@@ -530,6 +580,7 @@ def main():
     verify_sources("after")
     report("SUMMARY",stage=stage,lane=lane,commit=spec["head"],pair=pair.name,failures=issues)
     require(not issues,"Unresolved checks "+",".join(issues))
+    emit_receipt(lane, pair, inputs)
 
 
 if __name__=="__main__":
