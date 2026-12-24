@@ -1,0 +1,96 @@
+{
+  "S1": {
+    "head": "49d8a90af8f4654b74fd11426a3ea13f832ff38f",
+    "base": "567a3c8fc7f67cf6978fdff1808bbdbaf6cedf7f",
+    "tree": "c2fe81c3a1bf8837e8f2f72f340ab6b9e6db76ce",
+    "source_sha256": "78294248961d1618c6e21934e1ccd4870d09249e91d94ec72e6193caef996bcf",
+    "files": 494,
+    "lock_sha256": "88271b58988eca0604fa623b3bc40dac13ecab7114f337d927014f32948fdfd8",
+    "attempts": "C:\\NetworkTwin\\Private\\S1\\R2\\attempts",
+    "native": [
+      "alternate_stream_is_refused",
+      "intake::tests::windows::abandoned_partial_is_never_reused_or_removed",
+      "intake::tests::windows::busy_first_writer_remains_the_only_published_object",
+      "intake::tests::windows::concurrent_publishers_converge_and_keep_the_winning_file",
+      "intake::tests::windows::damaged_existing_or_racing_winner_is_never_repaired",
+      "intake::tests::windows::f25_public_object_first_creation_and_reuse",
+      "intake::tests::windows::interrupted_or_failed_preparation_publishes_nothing",
+      "intake::tests::windows::public_sample_stays_pinned_until_the_attempt_is_dropped"
+    ],
+    "count": 102,
+    "roster_sha256": "218ff822f1d83fa522d16a8e1c222e887ce9c8dfd81c991993e7323671aa8bbe"
+  },
+  "S2": {
+    "head": "97b62c34afa97f81652d6f8c65de73560ddb4f06",
+    "base": "f532fd302dc0fd865c13186db130eaeaaa38560e",
+    "tree": "3c8b039b630ce9d65c14357dfb504be226e5b510",
+    "source_sha256": "618c97c6cb158a997e8261adc7f02a74b6490173825f3caa0ca141bc7bc3bce7",
+    "files": 562,
+    "lock_sha256": "636f956bbd96164e14dba1e1cb22d97b6571951092fefba2dcf1c9b0b2c9978a",
+    "attempts": "C:\\NetworkTwin\\Private\\S2\\attempts",
+    "native": [
+      "alternate_stream_is_refused",
+      "intake::tests::windows::abandoned_partial_is_never_reused_or_removed",
+      "intake::tests::windows::busy_first_writer_remains_the_only_published_object",
+      "intake::tests::windows::concurrent_publishers_converge_and_keep_the_winning_file",
+      "intake::tests::windows::damaged_existing_or_racing_winner_is_never_repaired",
+      "intake::tests::windows::f25_public_object_first_creation_and_reuse",
+      "intake::tests::windows::interrupted_or_failed_preparation_publishes_nothing",
+      "intake::tests::windows::public_sample_stays_pinned_until_the_attempt_is_dropped"
+    ],
+    "count": 434,
+    "roster_sha256": "ae4e07635042b124786aa7f5ee9736603bcb682e8c72ffa7f4079696f8f8a943"
+  },
+  "S3": {
+    "head": "1cedaf0eccce02ba5514a70cd122c5c48605da54",
+    "base": "c7a3d2dbbb00c89677d6b8bb5ab66f6ea6da7df2",
+    "tree": "2beace887eebf47421f87e041fb028eeee6db271",
+    "source_sha256": "c502b76ab70a7f0e65eed87b61497b8ee4e0811421b8bbcea92c2279154ac14e",
+    "files": 710,
+    "lock_sha256": "ea377af8cded6ff8d90fc22bfbc156b8710c9044e510a47b33dc9ff733444ea4",
+    "attempts": "C:\\NetworkTwin\\Private\\S3\\R6\\attempts",
+    "native": [
+      "alternate_stream_is_refused",
+      "intake::tests::windows::abandoned_partial_is_never_reused_or_removed",
+      "intake::tests::windows::busy_first_writer_remains_the_only_published_object",
+      "intake::tests::windows::concurrent_publishers_converge_and_keep_the_winning_file",
+      "intake::tests::windows::damaged_existing_or_racing_winner_is_never_repaired",
+      "intake::tests::windows::f25_public_object_first_creation_and_reuse",
+      "intake::tests::windows::interrupted_or_failed_preparation_publishes_nothing",
+      "intake::tests::windows::public_sample_stays_pinned_until_the_attempt_is_dropped",
+      "tools::clock_conversions_use_two_windows_rule_sets_on_the_same_pinned_bytes",
+      "windows_time::tests::fold_uses_both_real_offsets_and_reopens_under_different_zone_rules",
+      "windows_time::tests::system_default_and_numeric_offsets_preserve_milliseconds",
+      "windows_time::tests::unknown_keys_and_inconsistent_instants_do_not_fall_back"
+    ],
+    "count": 975,
+    "roster_sha256": "f11345935d4534b20baf13e63ff3793b0d8061fd9189ebc94db6477e0245855a"
+  },
+  "S4": {
+    "head": "47685f35b5203809b8d05d4855766395ff133102",
+    "base": "d1116e805a96cd6a1aac79351cbd291110c72778",
+    "tree": "224dd7bfaf58b8752c56df0909d78253f421f347",
+    "source_sha256": "36b86822a603b6832744f5244783ac1e08ab48c514390036981db73ec8ed1274",
+    "files": 780,
+    "lock_sha256": "a6fc25be511e348e9766bba51a2f2412e4589685f66e5b8ba41aa793b2c12085",
+    "attempts": "C:\\NetworkTwin\\Private\\S4\\G1\\attempts",
+    "native": [
+      "alternate_stream_is_refused",
+      "intake::tests::windows::abandoned_partial_is_never_reused_or_removed",
+      "intake::tests::windows::busy_first_writer_remains_the_only_published_object",
+      "intake::tests::windows::concurrent_publishers_converge_and_keep_the_winning_file",
+      "intake::tests::windows::damaged_existing_or_racing_winner_is_never_repaired",
+      "intake::tests::windows::f25_public_object_first_creation_and_reuse",
+      "intake::tests::windows::interrupted_or_failed_preparation_publishes_nothing",
+      "intake::tests::windows::public_sample_stays_pinned_until_the_attempt_is_dropped",
+      "preservation::a_download_marker_is_neither_archive_identity_nor_permission_to_import",
+      "preservation::downloaded_manifest_lookalikes_and_recognizable_transfers_are_distinct",
+      "tools::clock_conversions_use_two_windows_rule_sets_on_the_same_pinned_bytes",
+      "windows_time::tests::fold_uses_both_real_offsets_and_reopens_under_different_zone_rules",
+      "windows_time::tests::system_default_and_numeric_offsets_preserve_milliseconds",
+      "windows_time::tests::unknown_keys_and_inconsistent_instants_do_not_fall_back"
+    ],
+    "count": 1341,
+    "roster_sha256": "bf849df8ad7ae023d82423a5e47420abf35e2b5e073780f1178b3235b38433b6"
+  }
+}

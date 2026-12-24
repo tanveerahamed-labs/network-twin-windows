@@ -1,0 +1,26 @@
+name: Windows readiness
+'on':
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: network-twin-private-windows
+  cancel-in-progress: false
+jobs:
+  readiness:
+    if: github.repository == 'tanveerahamed-labs/network-twin-windows' && github.event.repository.private == true && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - name: Read the reviewed control and frozen Git objects
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: false
+          submodules: false
+          lfs: false
+          show-progress: false
+      - name: Check the disposable VM and immutable source references
+        shell: pwsh
+        run: ./ci/host.ps1 -Stage Preflight
