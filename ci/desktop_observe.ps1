@@ -11,6 +11,12 @@ if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:GITHUB_REPOSITORY_ID -
     ![Environment]::UserInteractive -or [Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0) {
     throw 'An interactive test-only Windows host is required.'
 }
+function Get-ModuleSha([string]$FilePath) {
+ $algo=[Security.Cryptography.SHA256]::Create()
+ $inputFile=[System.IO.File]::OpenRead($FilePath)
+ try { return [BitConverter]::ToString($algo.ComputeHash($inputFile)).Replace('-','').ToLowerInvariant() }
+ finally { $inputFile.Dispose(); $algo.Dispose() }
+}
 function Write-View($record) { [Console]::WriteLine('VIEW '+($record|ConvertTo-Json -Depth 6 -Compress)) }
 Add-Type -AssemblyName UIAutomationTypes,UIAutomationClient,WindowsBase,System.Windows.Forms,System.Drawing
 Add-Type -TypeDefinition @'
@@ -55,28 +61,32 @@ try {
  $screen=[ordered]@{mode=$env:NTW_MODE; status='window'; screen=@($a.Width,$a.Height)
      name=$node.Current.Name; dpi=[TestWindow]::GetDpiForWindow($window)
      active=([TestWindow]::GetForegroundWindow() -eq $window); session=$proc.SessionId
-     renderer=@($proc.Modules|Where-Object { $_.ModuleName -in @('opengl32.dll','libgallium_wgl.dll') }|ForEach-Object {[ordered]@{name=$_.ModuleName;location=($_.FileName.StartsWith("$base\"));sha=(Get-FileHash -LiteralPath $_.FileName).Hash.ToLowerInvariant()}})}
+     renderer=@($proc.Modules|Where-Object { $_.ModuleName -in @('opengl32.dll','libgallium_wgl.dll') }|ForEach-Object {[ordered]@{name=$_.ModuleName;location=($_.FileName.StartsWith("$base\"));sha=(Get-ModuleSha $_.FileName)}})}
  Write-View $screen
- for ($i=0;$i -lt 3;$i++) {
+ $keys=@('','{TAB}','{TAB}','^2','^3','^4','^1')
+ if($stage -ne 'S1'){$keys=@('','{TAB}','{TAB}','{TAB}','{TAB}','+{TAB}')}
+ for ($i=0;$i -lt $keys.Count;$i++) {
    Start-Sleep -Milliseconds 1500
    $proc.Refresh()
    if ($proc.HasExited) { Write-View @{mode=$env:NTW_MODE; status='exit-after-window';code=$proc.ExitCode}; return }
    if ($i -gt 0 -and [TestWindow]::GetForegroundWindow() -eq $window){
-      [Windows.Forms.SendKeys]::SendWait('{TAB}');Start-Sleep -Milliseconds 400
+      [Windows.Forms.SendKeys]::SendWait($keys[$i]);Start-Sleep -Milliseconds 620
    }
    $nodes=@($node.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition))
    $texts=@()
    foreach ($elem in $nodes){
      try{
       $item=$elem.Current
-      $label=($item.Name -replace '\s+',' ').Trim()
+      $label=([string]$item.Name -replace '\s+',' ').Trim()
       if ($label.Length -gt 96){$label=$label.Substring(0,96)}
-      $texts+=[ordered]@{role=$item.ControlType.ProgrammaticName.Split('.')[-1];name=$label;tab=$item.IsKeyboardFocusable;focus=$item.HasKeyboardFocus;off=$item.IsOffscreen}
+      $b=$item.BoundingRectangle
+      $rect=if ($b.IsEmpty){@()}else{@([int]$b.Left,[int]$b.Top,[int]$b.Width,[int]$b.Height)}
+      $texts+=[ordered]@{rect=$rect;active=$item.IsEnabled;role=$item.ControlType.ProgrammaticName.Split('.')[-1];name=$label;tab=$item.IsKeyboardFocusable;focus=$item.HasKeyboardFocus;off=$item.IsOffscreen}
      }catch [Windows.Automation.ElementNotAvailableException]{}
    }
    $focus=@($texts|Where-Object {$_.focus})
-   Write-View ([ordered]@{status='tree';mode=$env:NTW_MODE;iteration=$i;count=$texts.Count;focus=$focus;focusable=@($texts|Where-Object {$_.tab}).Count})
-   if($i -eq 0 -or $i -eq 2) {
+   Write-View ([ordered]@{status='tree';mode=$env:NTW_MODE;iteration=$i;sent=$keys[$i];foreground=([TestWindow]::GetForegroundWindow() -eq $window);count=$texts.Count;focus=$focus;focusable=@($texts|Where-Object {$_.tab}).Count})
+   if($i -eq 0 -or $i -ge 3) {
     for($j=0;$j -lt [Math]::Min(160,$texts.Count);$j+=12) {
        Write-View ([ordered]@{status='elements';mode=$env:NTW_MODE;iteration=$i;start=$j;elements=@($texts|Select-Object -Skip $j -First 12)})
     }
