@@ -44,6 +44,16 @@ def provision(root):
     check(key.is_file() and gpg.is_file(),"MSYS2 reference keyring and verifier are required")
     clean={k:v for k,v in os.environ.items() if not k.upper().startswith(("GITHUB_","ACTIONS_","RUNNER_"))}
     clean["PATH"]=str(msys/"bin")+os.pathsep+clean["PATH"]
+    # The image ships an ASCII-armored public bundle. Import only that bundle into
+    # an empty per-job directory. Never touch the user's keyrings or contact a key server.
+    (scratch/"verify").mkdir()
+    gnu=msys/"bin"/"gpg.exe"
+    opts=[gnu,"--batch","--no-options","--no-autostart","--homedir","./verify",
+          "--no-auto-key-retrieve","--no-default-keyring","--keyring","./verify/publisher.gpg"]
+    setup=subprocess.run([*opts,"--import","/usr/share/pacman/keyrings/msys2.gpg"],
+                         cwd=scratch,env=clean,capture_output=True,timeout=30)
+    check(setup.returncode==0,"Public bundle import failed "+setup.stderr.decode(errors="replace")[-330:])
+    print("NT PROVIDER "+json.dumps(dict(bundle=sha(key), format="MSYS2 packaged public keys")),flush=True)
     def get(name,size,digest):
         path=scratch/name
         for attempt in range(3):
@@ -63,9 +73,11 @@ def provision(root):
               and 0<p["bytes"]<64000000, "Unexpected package name or size")
         file=get(name,p["bytes"],p["sha256"])
         signature=get(name+".sig",8192,p["sig_sha256"])
-        v=subprocess.run([gpg,"--keyring","/usr/share/pacman/keyrings/msys2.gpg",signature.name,file.name],
+        v=subprocess.run([*opts,"--status-fd","1","--verify",signature.name,file.name],
                          cwd=scratch,env=clean,capture_output=True,timeout=50)
-        check(v.returncode==0,"Signature verification failed for "+name+" "+v.stderr.decode(errors="replace")[-200:])
+        check(v.returncode==0 and b"[GNUPG:] VALIDSIG " in v.stdout and
+              not any(b"[GNUPG:] "+bad in v.stdout for bad in [b"BADSIG",b"REVKEYSIG",b"EXPKEYSIG",b"EXPSIG",b"ERRSIG"]),
+              "Signature verification failed for "+name+" "+v.stderr.decode(errors="replace")[-230:])
         return file
     with ThreadPoolExecutor(4)as pool:
         packages=list(pool.map(download,pins["packages"]))
