@@ -2,12 +2,14 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import qualify as q
 import stable_imports
+import graphics
 
 
 def build():
@@ -27,12 +29,33 @@ def build():
     return folder
 
 
+def software_copy(folder):
+    libs=graphics.provision(q.root)
+    identities={f.name:q.sha(f) for f in sorted(libs.iterdir())}
+    q.require(q.digest(json.dumps(identities,sort_keys=True).encode())==
+              "7105d14e37c3fffbb4898196259c6a715893732ce5a9780592f9e8037c5d3590",
+              "Unexpected renderer manifest")
+    stage=q.root/"software"/folder.name
+    shutil.copytree(folder, stage)
+    q.require(q.inventory(stage)==q.inventory(folder),"Support copy differs")
+    for name in ("opengl32.dll","libgallium_wgl.dll"):
+        q.require(not (stage/name).exists(),"Unexpected renderer in sealed package")
+        shutil.copyfile(libs/name,stage/name)
+        q.require(q.sha(libs/name)==q.sha(stage/name),"Runtime changed")
+    q.report("SOFTWARE",stage=q.stage,extras=2,original_files=len(q.inventory(folder)),
+             desktop=q.sha(stage/"NetworkTwin.exe"),opengl=q.sha(stage/"opengl32.dll"))
+    return stage
+
+
 def observe(folder,mode):
     dest=q.fresh(q.trial/mode)
     child={k:v for k,v in q.environment.items() if k not in ("RUSTC_WRAPPER","NTW_GNU_DLLTOOL")}
     child.update({k:os.environ[k] for k in ("GITHUB_REPOSITORY_ID","RUNNER_ENVIRONMENT","RUNNER_OS")})
     child.update(NTW_APP_ROOT=str(folder), NTW_QA_ROOT=str(dest), NTW_STAGE=q.stage,
                  NTW_MODE=mode, NTW_UI_JOB=os.environ["GITHUB_RUN_ID"])
+    if mode=="software":
+        child.update(GALLIUM_DRIVER="llvmpipe",LP_NUM_THREADS="2",MESA_SHADER_CACHE_DISABLE="true")
+        child["PATH"]=str(q.root/"mesa")+os.pathsep+child["PATH"]
     shell=Path(os.environ["SystemRoot"])/"System32"/"WindowsPowerShell"/"v1.0"/"powershell.exe"
     r=subprocess.run([shell,"-NoLogo","-NoProfile","-NonInteractive","-MTA",
                       "-File",str(q.control/"ci"/"desktop_observe.ps1")],
@@ -50,10 +73,14 @@ def observe(folder,mode):
 def main():
     folder=build()
     before=q.inventory(folder)
-    rows=observe(folder,"stock")
+    native=observe(folder,"stock")
+    copy=software_copy(folder)
+    sealed=q.inventory(copy)
+    rows=observe(copy,"software")
+    q.require(sealed==q.inventory(copy),"Software test modified package")
     q.require(before==q.inventory(folder),"Desktop changed its package")
     q.verify_sources("after")
-    q.report("VERDICT",stage=q.stage,mode="observation",observations=len(rows),status=rows[-1]["status"])
+    q.report("VERDICT",stage=q.stage,mode="observation",observations=len(rows),stock=native[-1]["status"],status=rows[-1]["status"])
 
 
 if __name__=="__main__":

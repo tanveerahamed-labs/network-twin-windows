@@ -7,7 +7,7 @@ $base=$env:NTW_APP_ROOT
 $spot=$env:NTW_QA_ROOT
 if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:GITHUB_REPOSITORY_ID -cne '1509603043' -or
     $env:RUNNER_OS -cne 'Windows' -or $stage -cnotmatch '^S[1-4]$' -or $env:NTW_UI_JOB -notmatch '^\d+$' -or
-    $spot -cne "$root\e\$env:NTW_MODE" -or !$base.StartsWith("$root\t\pairs\") -or
+    $spot -cne "$root\e\$env:NTW_MODE" -or !($base.StartsWith("$root\t\pairs\") -or $base.StartsWith("$root\software\")) -or
     ![Environment]::UserInteractive -or [Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0) {
     throw 'An interactive test-only Windows host is required.'
 }
@@ -54,7 +54,8 @@ try {
  $a=[Windows.Forms.SystemInformation]::VirtualScreen
  $screen=[ordered]@{mode=$env:NTW_MODE; status='window'; screen=@($a.Width,$a.Height)
      name=$node.Current.Name; dpi=[TestWindow]::GetDpiForWindow($window)
-     active=([TestWindow]::GetForegroundWindow() -eq $window); session=$proc.SessionId}
+     active=([TestWindow]::GetForegroundWindow() -eq $window); session=$proc.SessionId
+     renderer=@($proc.Modules|Where-Object { $_.ModuleName -in @('opengl32.dll','libgallium_wgl.dll') }|ForEach-Object {[ordered]@{name=$_.ModuleName;location=($_.FileName.StartsWith("$base\"));sha=(Get-FileHash -LiteralPath $_.FileName).Hash.ToLowerInvariant()}})}
  Write-View $screen
  for ($i=0;$i -lt 3;$i++) {
    Start-Sleep -Milliseconds 1500
