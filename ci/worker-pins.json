@@ -1,0 +1,34 @@
+{
+  "control": "d5debc7061d19bc4746ef2798c34bc8082ad5e8f",
+  "run": "51549512110",
+  "stages": {
+    "S1": {
+      "commit": "49d8a90af8f4654b74fd11426a3ea13f832ff38f",
+      "compiler": "367c3e35a480e00fb9110b175995a2aa4a23693ae71d268bf740debb5eefbab8",
+      "epoch": 1798078020,
+      "length": 6655179,
+      "worker": "d538a141914146317e83f6538cad463294959e792828d6aff95be3b75f305c60"
+    },
+    "S2": {
+      "commit": "97b62c34afa97f81652d6f8c65de73560ddb4f06",
+      "compiler": "367c3e35a480e00fb9110b175995a2aa4a23693ae71d268bf740debb5eefbab8",
+      "epoch": 1798078020,
+      "length": 6654564,
+      "worker": "cc392f80b601efd035b90b975af00eaaa931eaafd31a653a4f3ea036dc256dd0"
+    },
+    "S3": {
+      "commit": "1cedaf0eccce02ba5514a70cd122c5c48605da54",
+      "compiler": "367c3e35a480e00fb9110b175995a2aa4a23693ae71d268bf740debb5eefbab8",
+      "epoch": 1798077730,
+      "length": 5504267,
+      "worker": "791f705f809ec39bafbadf5859a714190b103404f006996fbbe07439d51a0c64"
+    },
+    "S4": {
+      "commit": "47685f35b5203809b8d05d4855766395ff133102",
+      "compiler": "367c3e35a480e00fb9110b175995a2aa4a23693ae71d268bf740debb5eefbab8",
+      "epoch": 1798076840,
+      "length": 5505335,
+      "worker": "f31645c2551f3099849e9495db1d59adac3f15e93c0af88ec7d8f565ad5e3e0c"
+    }
+  }
+}

@@ -11,7 +11,7 @@ jobs:
   replay:
     if: github.repository == 'tanveerahamed-labs/network-twin-windows' && github.event.repository.private == true && github.ref == 'refs/heads/main' && github.run_attempt == 1
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Read the reviewed control and frozen Git objects
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -22,7 +22,7 @@ jobs:
           submodules: false
           lfs: false
           show-progress: false
-      - name: Build each worker from its pinned checkout with an empty target
+      - name: Verify the worker and measure the readers in fresh targets
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
