@@ -368,7 +368,7 @@ impl Viewer {
                 });
             });
         CentralPanel::default().frame(Frame::new().fill(PAPER).inner_margin(Margin::symmetric(22,19))).show(ctx,|ui|{
-      ScrollArea::vertical().id_salt("transfer-review").show(ui,|ui|{
+      crate::accessibility::region(ScrollArea::vertical().id_salt("transfer-review").show(ui,|ui|{
         ui.label(headline("Signed evidence",28.));
         ui.label(body("Synthetic training only. The reader verifies the package, source authority and audience grant separately."));
         ui.add_space(12.);
@@ -390,7 +390,7 @@ impl Viewer {
         }
         ui.add_space(13.);
         ui.add_enabled_ui(self.pending.is_none(),|ui|self.options(ui));
-      });
+      }),ui,"Signed evidence review");
     });
     }
     fn report(ui: &mut Ui, report: &Checked<'_>, evidence: &mut Option<(Role, u32)>) {
@@ -535,52 +535,65 @@ impl Viewer {
                         "{} admitted  ·  {} rejected  ·  {} duplicates",
                         sheet.counts.admitted, sheet.counts.rejected, sheet.counts.duplicates
                     )));
-                    ScrollArea::vertical()
-                        .id_salt(("stable", report.manifest_sha256, role))
-                        .max_height(154.)
-                        .auto_shrink([false, true])
-                        .show_rows(ui, 24., sheet.rows.len(), |ui, range| {
-                            for row in &sheet.rows[range] {
-                                let label = event_conflict(report.view, *role, row.ordinal)
-                                    .map_or_else(
-                                        || brief(row),
-                                        |why| format!("{} · {why}", brief(row)),
-                                    );
-                                if ui
-                                    .selectable_label(
-                                        *evidence == Some((*role, row.ordinal)),
-                                        body(format!(
-                                            "{}    {}    {}",
-                                            row.id(),
-                                            ellipsis(&label, 46),
-                                            time_label(row.time)
-                                        )),
-                                    )
-                                    .on_hover_text(label)
-                                    .clicked()
-                                {
-                                    *evidence = Some((*role, row.ordinal));
+                    crate::accessibility::region(
+                        ScrollArea::vertical()
+                            .id_salt(("stable", report.manifest_sha256, role))
+                            .max_height(154.)
+                            .auto_shrink([false, true])
+                            .show_rows(ui, 24., sheet.rows.len(), |ui, range| {
+                                for row in &sheet.rows[range] {
+                                    let label = event_conflict(report.view, *role, row.ordinal)
+                                        .map_or_else(
+                                            || brief(row),
+                                            |why| format!("{} · {why}", brief(row)),
+                                        );
+                                    if ui
+                                        .selectable_label(
+                                            *evidence == Some((*role, row.ordinal)),
+                                            body(format!(
+                                                "{}    {}    {}",
+                                                row.id(),
+                                                ellipsis(&label, 46),
+                                                time_label(row.time)
+                                            )),
+                                        )
+                                        .on_hover_text(label)
+                                        .clicked()
+                                    {
+                                        *evidence = Some((*role, row.ordinal));
+                                    }
                                 }
-                            }
-                        });
+                            }),
+                        ui,
+                        "Verified rows",
+                    );
                     if !sheet.diagnostics.is_empty() {
                         ui.collapsing(
                             format!("{} diagnostics · {}", role.id(), sheet.diagnostics.len()),
                             |ui| {
-                                ScrollArea::vertical()
-                                    .id_salt(("diags", role))
-                                    .max_height(150.)
-                                    .show_rows(ui, 22., sheet.diagnostics.len(), |ui, range| {
-                                        for d in &sheet.diagnostics[range] {
-                                            ui.label(
-                                                small(format!(
-                                                    "{role}-{}  ·  {}  ·  field {}",
-                                                    d.ordinal, d.reason, d.key
-                                                ))
-                                                .color(AMBER),
-                                            );
-                                        }
-                                    });
+                                crate::accessibility::region(
+                                    ScrollArea::vertical()
+                                        .id_salt(("diags", role))
+                                        .max_height(150.)
+                                        .show_rows(
+                                            ui,
+                                            22.,
+                                            sheet.diagnostics.len(),
+                                            |ui, range| {
+                                                for d in &sheet.diagnostics[range] {
+                                                    ui.label(
+                                                        small(format!(
+                                                            "{role}-{}  ·  {}  ·  field {}",
+                                                            d.ordinal, d.reason, d.key
+                                                        ))
+                                                        .color(AMBER),
+                                                    );
+                                                }
+                                            },
+                                        ),
+                                    ui,
+                                    "Evidence diagnostics",
+                                );
                             },
                         );
                     }
