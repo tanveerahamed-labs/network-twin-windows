@@ -1,7 +1,7 @@
 # Called after the hosted-only inspector has located the exact Network Twin process.
 if ($env:GITHUB_REPOSITORY_ID -cne '1509603043' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
     $stage -notin @('S1','S2','S3','S4') -or $spot -cne "C:\ntw-$stage-verified\e\software" -or
-    $env:NTW_SUITE -cnotin @('save','reopen','handoff','import','out-of-scope','wrong-output') -or $null -eq $proc -or $proc.HasExited) {
+    $env:NTW_SUITE -cnotin @('save','reopen','handoff','import','out-of-scope','wrong-output','stage-save','stage-open') -or $null -eq $proc -or $proc.HasExited) {
     throw 'A hosted UI test is required'
 }
 $script:filePhase='startup'
@@ -83,6 +83,7 @@ function Write-NativeReference {
         $result.exact=($field.Text -ceq [TestWindow]::Fixture)
         $result.latin=@(1,2,3,4|ForEach-Object {$field.GetPositionFromCharIndex($_).X})
         $result.arabic=@(7,8,9,10|ForEach-Object {$field.GetPositionFromCharIndex($_).X})
+        $result.interior=@(13,14,15,16|ForEach-Object {$field.GetPositionFromCharIndex($_).X})
         $a=$result.arabic
         $l=$result.latin
         if($l.Count -eq 4 -and $a.Count -eq 4 -and $l[0] -lt $l[1] -and $l[1] -lt $l[2] -and $l[2] -lt $l[3]){
@@ -150,7 +151,7 @@ function Read-TestNote([string]$Name) {
 
 function Invoke-OwnedDialog([string]$Kind,[string]$Leaf) {
     $script:filePhase="dialog $Kind $Leaf"
-    if(("$Kind/$Leaf") -cnotin @('save/review.sqlite3','open/review.sqlite3','save/limited','folder/invalid','folder/inputs','folder/different','open/scope.sqlite3')){
+    if(("$Kind/$Leaf") -cnotin @('save/review.sqlite3','open/review.sqlite3','save/limited','folder/invalid','folder/inputs','folder/different','open/scope.sqlite3','save/study-review','folder/study-review')){
        throw 'Unapproved path'
     }
     $file=[IO.Path]::Combine($spot,$Leaf)
@@ -170,32 +171,53 @@ function Invoke-OwnedDialog([string]$Kind,[string]$Leaf) {
        Start-Sleep -Milliseconds 180
     }while([datetime]::UtcNow -lt $end)
     if($handle -eq [IntPtr]::Zero){throw 'No owned file dialog'}
-    Start-Sleep -Milliseconds 650
+    $null=[TestWindow]::ShowWindowAsync($handle,3)
+    Start-Sleep -Milliseconds 950
     $dialog=[Windows.Automation.AutomationElement]::FromHandle($handle)
-    if($dialog.Current.ProcessId -ne $proc.Id){throw 'Unexpected dialog owner'}
-    $widgets=@($dialog.FindAll($script:descendants,$script:trueItems))
+    if($dialog.Current.ProcessId -ne $proc.Id -or [TestWindow]::GetForegroundWindow() -ne $handle){throw 'Unexpected dialog owner'}
+    $expected=@{save='Save';open='Open';folder='Select Folder'}[$Kind]
+    $ids=@()
+    $buttonHints=@()
+    $editHints=@()
     $edits=@()
     $actions=@()
-    $ids=@()
+    $widgets=@($dialog.FindAll($script:descendants,$script:trueItems))
+    $native=@([TestWindow]::DialogParts($handle,$proc.Id))
+    foreach ($owned in $native) {
+        $found=[Windows.Automation.AutomationElement]::FromHandle($owned)
+        if ($found.Current.ProcessId -eq $proc.Id){$widgets+=$found}
+    }
+    $seen=@{}
     foreach ($x in $widgets){
       try{
         $item=$x.Current
-        if($item.ProcessId -ne $proc.Id -or !$item.IsEnabled -or $item.IsOffscreen){continue}
         $cls=$item.ControlType.ProgrammaticName.Split('.')[-1]
-        if ($cls -in @('Edit','Button','ComboBox') -and $item.AutomationId -cmatch '^[A-Za-z0-9]{1,32}$') {
-           $ids+="$cls/$($item.AutomationId)"
+        if ($cls -notin @('Edit','Button','ComboBox')){continue}
+        $runtime=($x.GetRuntimeId() -join '.')
+        if (!$runtime -or $seen.ContainsKey($runtime)){continue}
+        $seen[$runtime]=$true
+        $id=[string]$item.AutomationId
+        $same=($item.ProcessId -eq $proc.Id)
+        $label=([string]$item.Name).Trim()
+        $editName=($label -match '^(File name|Folder)(:|$)')
+        $actionName=($label -eq $expected)
+        $ok=($same -and $item.IsEnabled -and !$item.IsOffscreen)
+        if ($id -cmatch '^[A-Za-z0-9]{1,32}$'){$ids+="$cls/$id"}
+        if($cls -eq 'Edit' -or $cls -eq 'Button' -and ($actionName -or $id -ceq '1')){
+            $desc=[ordered]@{role=$cls;id=($id -replace '[^0-9A-Za-z_-]','');owned=$same;enabled=$item.IsEnabled;off=$item.IsOffscreen;edit=$editName;confirm=$actionName;focus=$item.HasKeyboardFocus}
+            if($cls -eq 'Edit'){$editHints+=$desc}else{$buttonHints+=$desc}
         }
-        if($cls -eq 'Edit' -and $item.AutomationId -in @('1001','1148','1152') -and $item.Name -match '^(File name|Folder)(:|$)'){
+        if(!$ok){continue}
+        if($cls -eq 'Edit' -and $id -in @('1001','1148','1152') -and $editName){
            $edits+=$x
         }
-        if($cls -eq 'Button' -and $item.AutomationId -ceq '1' -and $item.Name -in @('Save','Open','Select Folder')){
+        if($cls -eq 'Button' -and $id -ceq '1' -and $actionName){
            $actions+=$x
         }
       }catch [Windows.Automation.ElementNotAvailableException]{}
     }
-    Write-View ([ordered]@{status='native-dialog';dialog_type=$Kind;target=$Leaf;fields=$edits.Count;buttons=$actions.Count;ids=@($ids|Select-Object -First 36)})
+    Write-View ([ordered]@{status='native-dialog';dialog_type=$Kind;target=$Leaf;fields=$edits.Count;buttons=$actions.Count;children=$widgets.Count;direct=$native.Count;ids=@($ids|Select-Object -First 35);editHints=$editHints;buttonHints=$buttonHints})
     if($edits.Count -ne 1 -or $actions.Count -ne 1){throw 'Ambiguous dialog'}
-    $expected=@{save='Save';open='Open';folder='Select Folder'}[$Kind]
     if($actions[0].Current.Name -ne $expected){throw 'Unrecognized action'}
     $field=$edits[0].GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
     if($field.Current.IsReadOnly -or [TestWindow]::GetForegroundWindow() -ne $handle){throw 'Input unavailable'}
@@ -210,9 +232,49 @@ function Invoke-OwnedDialog([string]$Kind,[string]$Leaf) {
     Write-FileCheck "accepted $Kind $Leaf" ([TestWindow]::GetForegroundWindow() -eq $window -and ![TestWindow]::Visible($handle))
 }
 
+function Invoke-StageReview {
+    if ($stage -notin @('S2','S3','S4')){throw 'Only study stages accepted'}
+    $initial=@{S2='Flow forecast';S3='Change review';S4='Client journeys'}[$stage]
+    $ready=@{S2='Review verified.';S3='Saved bytes, result, map and next check verified.';S4='Case saved.'}[$stage]
+    $reloaded=@{S2='Saved review';S3='Saved bytes, result, map and next check verified.';S4='SOURCE'}[$stage]
+    $leaf='study-review'
+    Test-Sighted $initial 'current study'
+    if($env:NTW_SUITE -eq 'stage-save'){
+        if($stage -eq 'S4'){
+            Invoke-TestCommand 'SAVE CASE' 'Save case'
+        }else{
+            Invoke-TestCommand 'SAVE REVIEW' 'Save review'
+        }
+        Invoke-OwnedDialog 'save' $leaf
+        Test-Sighted $ready 'verified output'
+    }else{
+        if($stage -eq 'S4'){
+            Invoke-TestCommand 'REOPEN CASE' 'Reopen case'
+        }else{
+            Invoke-TestCommand 'REOPEN' 'Reopen'
+        }
+        Invoke-OwnedDialog 'folder' $leaf
+        Test-Sighted $reloaded 'verified saved origin'
+    }
+    Write-FileCheck 'review folder present' ([IO.Directory]::Exists("$spot\$leaf"))
+    $keys=@()
+    foreach($entry in @(Get-AppElements)){
+        $v=$entry.Current
+        if($v.ProcessId -ne $proc.Id -or $v.ControlType.ProgrammaticName -cne 'ControlType.Text'){continue}
+        $s=([string]$v.Name -replace '\s+',' ').Trim()
+        if($stage -eq 'S4' -and $s -cmatch '^Input ([0-9a-f]{12})$'){$keys+=$Matches[1]}
+        if($stage -ne 'S4' -and $s -cmatch '^[a-f0-9]{16}$'){$keys+=$s}
+    }
+    Write-View ([ordered]@{status='applied-view';stage=$stage;phase=$env:NTW_SUITE;keys=@($keys|Select-Object -Unique)})
+    Test-Sighted $initial 'same study active'
+}
+
 function Invoke-SyntheticFileExercise {
   try {
     Start-Sleep -Milliseconds 1150
+    if($env:NTW_SUITE -in @('stage-save','stage-open')){
+        Invoke-StageReview
+    }else{
     Test-Sighted 'ca5a25a1a604fd47' 'original applied'
     switch($env:NTW_SUITE){
       'save' {
@@ -302,6 +364,7 @@ function Invoke-SyntheticFileExercise {
         Test-Sighted 'File statements' 'operator evidence applied'
         Test-Sighted $env:NTW_INPUT_LABEL 'import identity'
       }
+    }
     }
     Write-View ([ordered]@{status='file-complete';suite=$env:NTW_SUITE;foreground=([TestWindow]::GetForegroundWindow() -eq $window);frame=[TestWindow]::Frame($window)})
   }catch {

@@ -7,7 +7,7 @@ run-name: Windows file exercise ${{ inputs.stage }}
         description: Frozen application
         required: true
         type: choice
-        options: [S1]
+        options: [S1, S2]
 permissions:
   contents: read
 concurrency:

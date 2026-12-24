@@ -61,6 +61,25 @@ public static class TestWindow {
     }
     return count==1?candidate:IntPtr.Zero;
   }
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h,Visit visit,IntPtr p);
+  [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr h);
+  public static IntPtr[] DialogParts(IntPtr parent,int pid){
+    var result=new System.Collections.Generic.List<IntPtr>();
+    uint owner;
+    GetWindowThreadProcessId(parent,out owner);
+    if(owner!=pid || ClassName(parent)!="#32770" || parent!=GetForegroundWindow() || !IsWindowVisible(parent))
+        return result.ToArray();
+    EnumChildWindows(parent,delegate(IntPtr child,IntPtr unused){
+        uint actual; GetWindowThreadProcessId(child,out actual);
+        if(actual==pid && IsWindowVisible(child)){
+            var name=ClassName(child);
+            int id=GetDlgCtrlID(child);
+            if((name=="Button"&&id==1) || (name=="Edit"&&(id==1001||id==1148||id==1152)))result.Add(child);
+        }
+        return true;
+    },IntPtr.Zero);
+    return result.ToArray();
+  }
   [StructLayout(LayoutKind.Explicit,Size=40)] struct Input {
     [FieldOffset(0)] public uint type;
     [FieldOffset(8)] public ushort key;
@@ -167,7 +186,7 @@ try {
    . (Join-Path $PSScriptRoot 'study_views.ps1')
    return
  }
- if($env:NTW_SUITE -in @('save','reopen','handoff','import','out-of-scope','wrong-output')){
+ if($env:NTW_SUITE -in @('save','reopen','handoff','import','out-of-scope','wrong-output','stage-save','stage-open')){
    if ($env:NTW_MODE -cne 'software' -or !$screen.active -or $screen.winTitle -cne 'Network Twin' -or $screen.renderer.Count -ne 2){
      throw 'File checks require a foreground application on the isolated test VM'
    }

@@ -47,6 +47,13 @@ def exercise():
     copy=ui.software_copy(pair)
     sealed=q.inventory(copy)
     work=q.fresh(q.trial/"software")
+    if q.stage!="S1":
+        import stage_reviews
+        stage_reviews.roundtrip(pair,parts)
+        q.require(q.inventory(copy)==sealed and desktop.inspect_tree(pair)==files,"App changed")
+        q.verify_sources("after")
+        q.report("FILE_SUMMARY",stage=q.stage,commit=q.spec["head"],pair=pair.name,failures=[])
+        return
     sources=work/"inputs"
     shutil.copytree(pair/"examples"/"orders",sources)
     expected_sources=q.inventory(sources)
@@ -97,6 +104,8 @@ def exercise():
         expected=next((msg for msg in words if msg.encode() in r.stderr),None)
         q.report("FILE_REFUSAL",case=label,exit=r.returncode,stdout=len(r.stdout),
                  expected=expected,diagnostic=q.digest(r.stderr))
+        if label=="other-audience-export":
+            q.require(r.stderr.strip()==b"Inspection held: restricted operation unavailable","Unexpected public error")
         q.require(r.returncode==1 and not r.stdout and expected and b"Inspection held:"in r.stderr,
                   "Clean recipient did not reject "+label)
 
@@ -115,8 +124,7 @@ def exercise():
         wrong=work/"different"
         other=q.json_run("make-full-handoff","demo","--case","1","--export",wrong)
         q.require(other==demo and wrong.is_dir(),"Wrong fixture preparation")
-        reject("other-audience-export",["manifest mismatch","exercise inventory differs","exercise payload set differs",
-               "payload differs from independent computation"],"compare",wrong,"--case","10")
+        reject("other-audience-export",["Inspection held: restricted operation unavailable"],"compare",wrong,"--case","10")
 
     def read_catalog():
         path=work/"review.sqlite3"

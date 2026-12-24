@@ -5,5 +5,12 @@
     "run": "51676276679",
     "desktop": "8b6f787bb1d6e6fab786facf2572b3a9a3595d7f9af28c290a1904c9cbd2ab43",
     "pair": "d56864fd0ec54e9af314bfa309b21e0ef7c1bb36cd7226a9654cc6393b4a851c"
+  },
+  "S2": {
+    "base": "97b62c34afa97f81652d6f8c65de73560ddb4f06",
+    "head": "8e508f1c3ca688673b280bdf667be8037e3d82cb",
+    "run": "51680450533",
+    "desktop": "5253488449a111c81cb456339d6f184c51b4dc8b8b898fb4bf11caaa0b284cd0",
+    "pair": "b915cf48f1e69ed11df42d3e2b4a3d98f08792c0c79180e7c29fe41273b25102"
   }
 }

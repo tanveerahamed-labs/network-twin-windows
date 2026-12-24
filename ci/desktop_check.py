@@ -51,7 +51,7 @@ def observe(folder,mode,keyboard=False,dialog=None,expected=None):
     if dialog is None:
         dest=q.fresh(q.trial/mode)
     else:
-        q.require(dialog in ("save","reopen","handoff","import","out-of-scope","wrong-output","study")and not keyboard and mode=="software",
+        q.require(dialog in ("save","reopen","handoff","import","out-of-scope","wrong-output","study","stage-save","stage-open")and not keyboard and mode=="software",
                   "Unknown file exercise")
         dest=q.trial/mode
         q.require(dest.resolve(strict=True)==dest and dest.is_dir(),"Unexpected location")
