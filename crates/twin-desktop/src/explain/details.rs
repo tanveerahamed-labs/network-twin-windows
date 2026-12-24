@@ -83,7 +83,7 @@ pub(super) fn translated(ui: &mut Ui, r: &direct::Report, world: &mut usize) {
     ui.add_space(10.);
     *world = (*world).min(r.worlds.len().saturating_sub(1));
     if r.worlds.len() > 1 {
-        ComboBox::from_id_salt("direct_world")
+        let selector = ComboBox::from_id_salt("direct_world")
             .selected_text(format!(
                 "Interpretation {} of {}",
                 *world + 1,
@@ -98,6 +98,7 @@ pub(super) fn translated(ui: &mut Ui, r: &direct::Report, world: &mut usize) {
                     );
                 }
             });
+        crate::accessibility::edit(&selector.response, "Interpretation");
     }
     if let Some(w) = r.worlds.get(*world) {
         for (key, v) in &w.choices {

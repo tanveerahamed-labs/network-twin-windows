@@ -453,7 +453,8 @@ impl Desk {
             emblem(ui);
             ui.label(headline("Network Twin", 17.).color(WHITE));
         });
-        ui.add_space(12.);
+        crate::accessibility::launcher(ui);
+        ui.add_space(4.);
         ui.label(caption("S2    /    EXPLAIN").color(MINT));
         let shown = self.current.as_ref().map(|d| d.document.study());
         ui.add_enabled_ui(self.pending.is_none(), |ui| {
@@ -573,7 +574,7 @@ impl Desk {
                     } else {
                         "More cases".to_owned()
                     };
-                    ComboBox::from_id_salt(("other-case", study.label()))
+                    let selector = ComboBox::from_id_salt(("other-case", study.label()))
                         .selected_text(selected)
                         .width(113.)
                         .show_ui(ui, |ui| {
@@ -583,6 +584,7 @@ impl Desk {
                                 }
                             }
                         });
+                    crate::accessibility::edit(&selector.response, "Choose an exercise");
                 }
             });
         });
@@ -618,7 +620,7 @@ impl Desk {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(small("Shared completion"));
                     let old = self.world;
-                    ComboBox::from_id_salt("world")
+                    let selector = ComboBox::from_id_salt("world")
                         .selected_text(format!("{} of {}", self.world + 1, r.worlds.len()))
                         .show_ui(ui, |ui| {
                             for (i, w) in r.worlds.iter().enumerate() {
@@ -629,6 +631,7 @@ impl Desk {
                                 );
                             }
                         });
+                    crate::accessibility::edit(&selector.response, "Shared completion");
                     if self.world != old {
                         self.step = None;
                     }
@@ -1216,12 +1219,14 @@ impl Desk {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(small("Applied logical budget"));
                     let mut requested = r.budget;
-                    if ui
-                        .add_enabled(
+                    if crate::accessibility::named(
+                        ui.add_enabled(
                             self.pending.is_none(),
                             egui::DragValue::new(&mut requested).range(0..=4096),
-                        )
-                        .changed()
+                        ),
+                        "Computation budget",
+                    )
+                    .changed()
                     {
                         let original = self.limit;
                         self.limit = requested;
