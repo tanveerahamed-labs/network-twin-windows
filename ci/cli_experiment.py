@@ -1,73 +1,51 @@
-"""Compare independent ordinary desktop builds, retaining both products on a disposable VM."""
+"""Measure exact package hashes before and after setting the distribution profile."""
 from pathlib import Path
-import re
+import struct
 import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import qualify as q
+import distribution
 from worker_image import fingerprint
 
 
-def sections(data):
-    return {s[0]: s[3] for s in data["sections"]}
-
-
-def compare_bytes(key, left, right):
-    a = left.read_bytes()
-    b = right.read_bytes()
-    x, y = [fingerprint(p, q.root) for p in (left, right)]
-    for n, value in enumerate([x, y], 1):
-        q.report("FRONTEND", role=key, sample=n, **value)
-    diffs = [k for k in sections(x) if sections(x)[k] != sections(y).get(k)]
-    groups = []
-    total = 0
-    end = -2
-    for offset, (old, new) in enumerate(zip(a,b)):
-        if old == new:
-            continue
-        total += 1
-        if offset != end + 1:
-            if len(groups) < 30:
-                groups.append([offset, 1])
-        elif groups and groups[-1][0]+groups[-1][1]==offset:
-            groups[-1][1]+=1
-        end=offset
-    temp_re = rb"(?i)rustc[A-Za-z0-9]{6}[\\/_]"
-    def markers(data):
-        return [len(re.findall(temp_re,data)),len(re.findall(rb"(?i)__head_[A-Za-z0-9_]*?rustc[A-Za-z0-9]{6}",data))]
-    q.report("TEMP",role=key,first=markers(a),second=markers(b))
-    hints=[]
-    for start, width in groups[:10]:
-        neighborhood = a[max(start-70,0):start+70]
-        roles = [s[0] for s in x["sections"] if s[1]<=start<s[1]+s[2]]
-        hints.append([start,width,roles or ["outside sections"],
-                      bool(re.search(rb"(?i)rustc[a-zA-Z0-9]{4,}",neighborhood)),
-                      b"__head" in neighborhood, b".dll" in neighborhood,
-                      bool(re.search(rb"(?i)ntw-s1-verified",neighborhood))])
-    q.report("DIFFERENCE", role=key, common_length_differences=total, length_delta=len(b)-len(a),
-             changed_sections=diffs, groups=groups, hints=hints, identical=a==b)
-
-
-def objects(path):
-    return {p.relative_to(path).as_posix():q.sha(p) for p in path.rglob("*")
-            if p.suffix in (".rlib",".rmeta",".dll",".exe") and p.is_file()
-            and p.resolve()==p and "pairs" not in p.relative_to(path).parts}
+def measure(path, role, sample):
+    data = path.read_bytes()
+    pe = struct.unpack_from("<I",data,60)[0]
+    offset, count = struct.unpack_from("<II",data,pe+12)
+    strings = struct.unpack_from("<I",data,offset+18*count)[0] if count else 0
+    image = fingerprint(path,q.root)
+    section_end = max(s[1]+s[2] for s in image["sections"])
+    q.report("FRONTEND", role=role,sample=sample,coff_offset=offset,coff_count=count,
+             string_table_bytes=strings,section_end=section_end,
+             entry=struct.unpack_from("<I",data,pe+40)[0],
+             subsystem=struct.unpack_from("<H",data,pe+92)[0],
+             protections=struct.unpack_from("<H",data,pe+94)[0],**image)
+    q.require(image["checksum_valid"] and image["coff_time"]==int(q.environment["SOURCE_DATE_EPOCH"]),
+              "Unstable build timestamp or PE checksum")
+    if count:
+        q.require(section_end==offset and offset+18*count+strings==len(data), "Unknown trailer")
+    return image
 
 
 def main():
     q.initialize(("probe",))
-    q.require(q.stage == "S1", "Use S1")
+    q.require(q.stage == "S1", "Use the S1 control")
     q.set_build_time()
-    q.environment["CARGO_BUILD_BUILD_DIR"]=str(q.target)
     first_inputs=q.build_inputs()
-    q.warm(first_inputs, "ordinary")
-    first_dir, first_parts=q.package(q.xtask("build","build"),"first")
+    q.warm(first_inputs,"ordinary")
+    original, before=q.package(q.xtask("build","build"),"baseline")
+    q.verify_marker(before,first_inputs)
+    names=("twin.exe","NetworkTwin.exe")
+    initial={role:measure(original/role,role,"baseline")for role in names}
+    profile=distribution.apply(q.root,q.environment)
+    q.report("PROFILE",profile=profile)
+    q.command("candidate","cargo","build","--locked","--offline","-j","2",
+              "-p","twin-cli","-p","twin-desktop",extra=first_inputs)
+    first_dir, first_parts=q.package(q.xtask("candidate-build","build"),"first")
     q.verify_marker(first_parts,first_inputs)
-    for role in ("twin.exe","NetworkTwin.exe"):
-        q.report("INITIAL", role=role, **fingerprint(first_dir/role,q.root))
-    old=objects(q.target)
-    q.report("INTERMEDIATE",files=len(old),libraries=sum(f.endswith(".rlib")for f in old))
+    first={role:measure(first_dir/role,role,"first")for role in names}
     # Preserve only this job's newly built target. No files from the checkout move.
     kept=q.root/"first-output"
     q.require(q.root==Path("C:/ntw-S1-verified") and q.root.resolve()==q.root
@@ -92,16 +70,14 @@ def main():
               "-p","twin-cli","-p","twin-desktop",extra=first_inputs)
     second_dir, second_parts=q.package(q.xtask("second-build","build"),"second")
     q.verify_marker(second_parts,first_inputs)
-    new=objects(q.target)
-    changed=sorted(name for name in old.keys() & new.keys() if old[name]!=new[name])
-    q.report("OBJECTS", first_count=len(old), second_count=len(new),
-             missing=sorted(old.keys()-new.keys())[:20], new=sorted(new.keys()-old.keys())[:20],
-             changed=changed[:55], count=len(changed))
-    for name in ("twin.exe","NetworkTwin.exe"):
-        compare_bytes(name, kept/"pairs"/first_dir.name/name,second_dir/name)
+    second={role:measure(second_dir/role,role,"second")for role in names}
     q.verify_sources("after")
-    q.report("EXPERIMENT", first=first_dir.name, second=second_dir.name,
-             identical=first_parts==second_parts, commit=q.spec["head"])
+    changes={role:[x[0]for x,y in zip(initial[role]["sections"],first[role]["sections"],strict=True)
+                   if x!=y]for role in names}
+    q.report("EXPERIMENT", original=original.name,first=first_dir.name, second=second_dir.name,
+             identical=first_parts==second_parts, changed_sections=changes,commit=q.spec["head"])
+    q.require(first_parts==second_parts and first==second and not any(changes.values()),
+              "Changed image sections or inconsistent distribution files")
 
 
 if __name__=="__main__":
