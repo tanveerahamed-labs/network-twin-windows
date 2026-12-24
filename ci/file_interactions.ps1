@@ -99,6 +99,7 @@ function Write-NativeReference {
 function Write-TextGeometry($Entry){
     $state='unsupported'
     $arabic=@()
+    $interior=@()
     $latin=@()
     try {
         $pattern=$null
@@ -109,14 +110,14 @@ function Write-TextGeometry($Entry){
             $end=[Windows.Automation.Text.TextPatternRangeEndpoint]::End
             $unit=[Windows.Automation.Text.TextUnit]::Character
             if($text -ceq [TestWindow]::Fixture){
-                foreach($i in @(1,2,3,4,7,8,9,10)){
+                foreach($i in @(1,2,3,4,7,8,9,10,13,14,15,16)){
                     $r=$pattern.DocumentRange.Clone()
                     $r.MoveEndpointByRange($end,$r,$start)
                     $moved=$r.MoveEndpointByUnit($start,$unit,$i)
                     $one=$r.MoveEndpointByUnit($end,$unit,1)
                     $xy=@($r.GetBoundingRectangles())
                     if($moved -eq $i -and $one -eq 1 -and $r.GetText(2) -ceq [string]$text[$i] -and $xy.Count -eq 1 -and $xy[0].Width -gt 0){
-                        if($i -lt 5){$latin+=[double]$xy[0].Left}else{$arabic+=[double]$xy[0].Left}
+                        if($i -lt 5){$latin+=[double]$xy[0].Left}elseif($i -lt 12){$arabic+=[double]$xy[0].Left}else{$interior+=[double]$xy[0].Left}
                     }
                 }
                 if($latin.Count -eq 4 -and $arabic.Count -eq 4) {
@@ -127,7 +128,7 @@ function Write-TextGeometry($Entry){
             }
         }
     }catch{$state='inconclusive'}
-    Write-View ([ordered]@{status='geometry';suite=$env:NTW_SUITE;state=$state;latin=$latin;arabic=$arabic})
+    Write-View ([ordered]@{status='geometry';suite=$env:NTW_SUITE;state=$state;latin=$latin;arabic=$arabic;interior=$interior})
 }
 function Read-TestNote([string]$Name) {
     $script:filePhase=$Name
@@ -203,7 +204,7 @@ function Invoke-OwnedDialog([string]$Kind,[string]$Leaf) {
         $actionName=($label -eq $expected)
         $ok=($same -and $item.IsEnabled -and !$item.IsOffscreen)
         if ($id -cmatch '^[A-Za-z0-9]{1,32}$'){$ids+="$cls/$id"}
-        if($cls -eq 'Edit' -or $cls -eq 'Button' -and ($actionName -or $id -ceq '1')){
+        if($cls -eq 'Edit' -or ($cls -eq 'Button' -and ($actionName -or $id -ceq '1'))){
             $desc=[ordered]@{role=$cls;id=($id -replace '[^0-9A-Za-z_-]','');owned=$same;enabled=$item.IsEnabled;off=$item.IsOffscreen;edit=$editName;confirm=$actionName;focus=$item.HasKeyboardFocus}
             if($cls -eq 'Edit'){$editHints+=$desc}else{$buttonHints+=$desc}
         }
@@ -216,7 +217,14 @@ function Invoke-OwnedDialog([string]$Kind,[string]$Leaf) {
         }
       }catch [Windows.Automation.ElementNotAvailableException]{}
     }
-    Write-View ([ordered]@{status='native-dialog';dialog_type=$Kind;target=$Leaf;fields=$edits.Count;buttons=$actions.Count;children=$widgets.Count;direct=$native.Count;ids=@($ids|Select-Object -First 35);editHints=$editHints;buttonHints=$buttonHints})
+    $api='uia'
+    $apiResult='present'
+    if($edits.Count -eq 0 -and $actions.Count -eq 0 -and $native.Count -eq 2){
+       $api='win32'
+       $apiResult=[TestWindow]::SubmitFixture($handle,$proc.Id,$stage,$Kind,$Leaf)
+    }
+    Write-View ([ordered]@{status='native-dialog';dialog_type=$Kind;target=$Leaf;api=$api;provider=$nativeProvider;confirmation=$apiResult;fields=$edits.Count;buttons=$actions.Count;children=$widgets.Count;direct=$native.Count;ids=@($ids|Select-Object -First 35);editHints=$editHints;buttonHints=$buttonHints})
+    if($api -eq 'uia'){
     if($edits.Count -ne 1 -or $actions.Count -ne 1){throw 'Ambiguous dialog'}
     if($actions[0].Current.Name -ne $expected){throw 'Unrecognized action'}
     $field=$edits[0].GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
@@ -226,6 +234,7 @@ function Invoke-OwnedDialog([string]$Kind,[string]$Leaf) {
     if($field.Current.Value -cne $file -or [TestWindow]::GetForegroundWindow() -ne $handle){throw 'Path not confirmed'}
     $confirmation=$actions[0].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)
     $confirmation.Invoke()
+    }elseif($apiResult -cne 'confirmed'){throw 'No verified platform control pair'}
     Start-Sleep -Milliseconds 650
     $end=[datetime]::UtcNow.AddSeconds(9)
     while([TestWindow]::GetForegroundWindow() -ne $window -and [datetime]::UtcNow -lt $end){Start-Sleep -Milliseconds 200}

@@ -80,6 +80,61 @@ public static class TestWindow {
     },IntPtr.Zero);
     return result.ToArray();
   }
+  [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr h);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h,out Rect r);
+  [DllImport("user32.dll",EntryPoint="SendMessageTimeoutW",CharSet=CharSet.Unicode)]
+  static extern IntPtr ReadCaption(IntPtr h,uint m,IntPtr capacity,System.Text.StringBuilder output,uint flags,uint ms,out IntPtr result);
+  [DllImport("user32.dll",EntryPoint="SendMessageTimeoutW",CharSet=CharSet.Unicode)]
+  static extern IntPtr SetCaption(IntPtr h,uint m,IntPtr zero,string value,uint flags,uint ms,out IntPtr result);
+  [DllImport("user32.dll",EntryPoint="SendMessageTimeoutW")]
+  static extern IntPtr ControlClick(IntPtr h,uint m,IntPtr w,IntPtr l,uint flags,uint ms,out IntPtr result);
+
+  static bool OnScreen(IntPtr h) {
+      Rect r;
+      return IsWindowVisible(h) && IsWindowEnabled(h) && GetWindowRect(h,out r) && r.r>r.x && r.b>r.y &&
+        System.Windows.Forms.SystemInformation.VirtualScreen.Contains(System.Drawing.Rectangle.FromLTRB(r.x,r.y,r.r,r.b));
+  }
+  static bool Match(IntPtr h,string expected){
+      var buffer=new System.Text.StringBuilder(512);
+      IntPtr length;
+      if(ReadCaption(h,0x0D,(IntPtr)buffer.Capacity,buffer,3,2500,out length)==IntPtr.Zero ||
+         length.ToInt64()!=buffer.Length)return false;
+      var value=buffer.ToString();
+      if(ClassName(h)=="Button")return String.Equals(value.Replace("&","").Trim(),expected,StringComparison.OrdinalIgnoreCase);
+      return String.Equals(value,expected,StringComparison.Ordinal);
+  }
+  // A fallback only for two visible owned controls when the managed provider
+  // exposes neither standard control. No path or data comes from the user.
+  public static string SubmitFixture(IntPtr parent,int pid,string stage,string kind,string leaf){
+      if(!System.Text.RegularExpressions.Regex.IsMatch(stage,"^S[1-4]$"))return "invalid-stage";
+      string[] allowed={"save/review.sqlite3","open/review.sqlite3","save/limited","folder/invalid",
+            "folder/inputs","folder/different","open/scope.sqlite3","save/study-review","folder/study-review"};
+      if(Array.IndexOf(allowed,kind+"/"+leaf)<0)return "invalid-operation";
+      var folder=@"C:\ntw-"+stage+@"-verified\e\software";
+      var file=System.IO.Path.Combine(folder,leaf);
+      if(!String.Equals(System.IO.Path.GetFullPath(file),file,StringComparison.Ordinal) ||
+          !String.Equals(Environment.CurrentDirectory,folder,StringComparison.OrdinalIgnoreCase))return "unexpected-root";
+      if(kind=="save"&&(System.IO.File.Exists(file)||System.IO.Directory.Exists(file)))return "already-exists";
+      if(kind=="open"&&!System.IO.File.Exists(file))return "missing-file";
+      if(kind=="folder"&&!System.IO.Directory.Exists(file))return "missing-folder";
+      string name=kind=="open"?"Open":kind=="save"?"Save":"Select Folder";
+      var controls=DialogParts(parent,pid);
+      if(controls.Length!=2)return "incorrect-count";
+      var action=Array.Find(controls,h=>ClassName(h)=="Button" && GetDlgCtrlID(h)==1);
+      var field=Array.Find(controls,h=>ClassName(h)=="Edit");
+      if(action==IntPtr.Zero || field==IntPtr.Zero)return "wrong-control-type";
+      if(!OnScreen(action)||!OnScreen(field))return "control-not-visible";
+      if(!Match(action,name))return "action-mismatch";
+      IntPtr result;
+      if(GetForegroundWindow()!=parent||SetCaption(field,0x0C,IntPtr.Zero,file,3,2500,out result)==IntPtr.Zero||
+          result==IntPtr.Zero)return "edit-refused";
+      var check=DialogParts(parent,pid);
+      if(check.Length!=2||Array.IndexOf(check,action)<0||Array.IndexOf(check,field)<0||
+         !OnScreen(field)||!OnScreen(action)||!Match(field,file)||!Match(action,name))return "confirmation-failed";
+      if(GetForegroundWindow()!=parent || ControlClick(action,0x00F5,IntPtr.Zero,IntPtr.Zero,3,5000,out result)==IntPtr.Zero)
+          return "unconfirmed-click";
+      return "confirmed";
+  }
   [StructLayout(LayoutKind.Explicit,Size=40)] struct Input {
     [FieldOffset(0)] public uint type;
     [FieldOffset(8)] public ushort key;
@@ -143,6 +198,16 @@ public static class TestWindow {
   }
 }
 '@
+$nativeProvider='framework-default'
+if($env:NTW_SUITE -and $env:NTW_SUITE -notin @('keyboard','study')){
+    try{
+       $provider=[Reflection.AssemblyName]::new('UIAutomationClientsideProviders, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35')
+       [System.Windows.Automation.ClientSettings]::RegisterClientSideProviderAssembly($provider)
+       $nativeProvider='client-provider-registered'
+    }catch{
+       $nativeProvider='client-provider-unavailable'
+    }
+}
 $exe=Join-Path $base 'NetworkTwin.exe'
 $trial=New-Object Diagnostics.ProcessStartInfo
 $trial.FileName=$exe
