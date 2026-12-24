@@ -1,0 +1,104 @@
+{
+  "S1": {
+    "base": "49d8a90af8f4654b74fd11426a3ea13f832ff38f",
+    "count": 106,
+    "files": 495,
+    "head": "600fef2e78e6775437c9e02be01651f68e3e8293",
+    "lock_sha256": "88271b58988eca0604fa623b3bc40dac13ecab7114f337d927014f32948fdfd8",
+    "roster_sha256": "788b0379b63c749d3752dabde5294076134b53349b4ef774596d2258721705c7",
+    "source_sha256": "15755ca5de1a492aaedd9334a9e6ff9226e3cc7068405f1f0936f77cb17517e6",
+    "tests": [
+      "accessibility::tests::application_fields_keep_names_when_values_change",
+      "accessibility::tests::command_focus_cannot_activate_or_transfer_to_a_replacement",
+      "accessibility::tests::filtered_navigation_wraps_without_reusing_stale_positions",
+      "accessibility::tests::virtual_rows_recover_endpoints_without_drawing_a_million_widgets"
+    ],
+    "tree": "f443164c4b22b0ffcdb7c7041cf108d77aedb401",
+    "ui_files": [
+      "crates/twin-desktop/src/accessibility.rs",
+      "crates/twin-desktop/src/main.rs",
+      "crates/twin-desktop/src/paint.rs"
+    ]
+  },
+  "S2": {
+    "base": "97b62c34afa97f81652d6f8c65de73560ddb4f06",
+    "count": 438,
+    "files": 563,
+    "head": "736cda2b03bd6cb03d9c0b3e0366ecf128f8a239",
+    "lock_sha256": "636f956bbd96164e14dba1e1cb22d97b6571951092fefba2dcf1c9b0b2c9978a",
+    "roster_sha256": "f320d009fdc4d0923833be04f6928ba8242e3b8b272c0552f865012df20be382",
+    "source_sha256": "4babd147f67aa14c3de57342fa6becdc655187d5e6bcab5013a9c71844ee4846",
+    "tests": [
+      "accessibility::tests::application_fields_keep_names_when_values_change",
+      "accessibility::tests::command_focus_cannot_activate_or_transfer_to_a_replacement",
+      "accessibility::tests::filtered_navigation_wraps_without_reusing_stale_positions",
+      "accessibility::tests::virtual_rows_recover_endpoints_without_drawing_a_million_widgets"
+    ],
+    "tree": "20b8e7038f3f497469dbdf6a20e31c9676c3d9dc",
+    "ui_files": [
+      "crates/twin-desktop/src/accessibility.rs",
+      "crates/twin-desktop/src/explain.rs",
+      "crates/twin-desktop/src/explain/details.rs",
+      "crates/twin-desktop/src/main.rs",
+      "crates/twin-desktop/src/paint.rs"
+    ]
+  },
+  "S3": {
+    "base": "1cedaf0eccce02ba5514a70cd122c5c48605da54",
+    "count": 979,
+    "files": 711,
+    "head": "517dca3e5032da7adc6b3ebe4c12d6d314b76199",
+    "lock_sha256": "ea377af8cded6ff8d90fc22bfbc156b8710c9044e510a47b33dc9ff733444ea4",
+    "roster_sha256": "e76616dd95e7b573b797016d3876e9af2bdc33394a77a925c2dabbb97332d2fa",
+    "source_sha256": "2d0ab9bdd5c0917e308eda7d9bca100477c426bad6d8b1ab7f872fb6d7b931fc",
+    "tests": [
+      "accessibility::tests::application_fields_keep_names_when_values_change",
+      "accessibility::tests::command_focus_cannot_activate_or_transfer_to_a_replacement",
+      "accessibility::tests::filtered_navigation_wraps_without_reusing_stale_positions",
+      "accessibility::tests::virtual_rows_recover_endpoints_without_drawing_a_million_widgets"
+    ],
+    "tree": "5d167970b305680b74386e4738c9152bc3f87157",
+    "ui_files": [
+      "crates/twin-desktop/src/accessibility.rs",
+      "crates/twin-desktop/src/compare.rs",
+      "crates/twin-desktop/src/compare/views.rs",
+      "crates/twin-desktop/src/explain.rs",
+      "crates/twin-desktop/src/main.rs",
+      "crates/twin-desktop/src/menus.rs",
+      "crates/twin-desktop/src/paint.rs",
+      "crates/twin-desktop/src/tools/actions.rs",
+      "crates/twin-desktop/src/tools/diagrams/slots.rs"
+    ]
+  },
+  "S4": {
+    "base": "47685f35b5203809b8d05d4855766395ff133102",
+    "count": 1345,
+    "files": 781,
+    "head": "066f5a6cb4ebfdf17f05372c4356f321cc795646",
+    "lock_sha256": "a6fc25be511e348e9766bba51a2f2412e4589685f66e5b8ba41aa793b2c12085",
+    "roster_sha256": "910bba8222c2cb556f64a233e8e401760909a6dcdba3b53da7efa7da727c668d",
+    "source_sha256": "57ef9f23707305d31be3c4f8b968692cd7c1af712700520d8aed476878969fc0",
+    "tests": [
+      "accessibility::tests::application_fields_keep_names_when_values_change",
+      "accessibility::tests::command_focus_cannot_activate_or_transfer_to_a_replacement",
+      "accessibility::tests::filtered_navigation_wraps_without_reusing_stale_positions",
+      "accessibility::tests::virtual_rows_recover_endpoints_without_drawing_a_million_widgets"
+    ],
+    "tree": "df16f3b25c0c7a25db7cdd6812de5cb6dc5c9e3a",
+    "ui_files": [
+      "crates/twin-desktop/src/accessibility.rs",
+      "crates/twin-desktop/src/compare.rs",
+      "crates/twin-desktop/src/compare/views.rs",
+      "crates/twin-desktop/src/explain.rs",
+      "crates/twin-desktop/src/extend.rs",
+      "crates/twin-desktop/src/extend/inspector.rs",
+      "crates/twin-desktop/src/extend/inspector/source.rs",
+      "crates/twin-desktop/src/extend/nav.rs",
+      "crates/twin-desktop/src/main.rs",
+      "crates/twin-desktop/src/menus.rs",
+      "crates/twin-desktop/src/paint.rs",
+      "crates/twin-desktop/src/tools/actions.rs",
+      "crates/twin-desktop/src/tools/diagrams/slots.rs"
+    ]
+  }
+}

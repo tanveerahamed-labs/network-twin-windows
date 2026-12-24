@@ -47,19 +47,21 @@ def software_copy(folder):
     return stage
 
 
-def observe(folder,mode):
+def observe(folder,mode,keyboard=False):
     dest=q.fresh(q.trial/mode)
     child={k:v for k,v in q.environment.items() if k not in ("RUSTC_WRAPPER","NTW_GNU_DLLTOOL")}
     child.update({k:os.environ[k] for k in ("GITHUB_REPOSITORY_ID","RUNNER_ENVIRONMENT","RUNNER_OS")})
     child.update(NTW_APP_ROOT=str(folder), NTW_QA_ROOT=str(dest), NTW_STAGE=q.stage,
                  NTW_MODE=mode, NTW_UI_JOB=os.environ["GITHUB_RUN_ID"])
+    if keyboard:
+        child["NTW_SUITE"]="keyboard"
     if mode=="software":
         child.update(GALLIUM_DRIVER="llvmpipe",LP_NUM_THREADS="2",MESA_SHADER_CACHE_DISABLE="true")
         child["PATH"]=str(q.root/"mesa")+os.pathsep+child["PATH"]
     shell=Path(os.environ["SystemRoot"])/"System32"/"WindowsPowerShell"/"v1.0"/"powershell.exe"
     r=subprocess.run([shell,"-NoLogo","-NoProfile","-NonInteractive","-MTA",
                       "-File",str(q.control/"ci"/"desktop_observe.ps1")],
-                     cwd=dest,env=child,stdin=subprocess.DEVNULL,capture_output=True,timeout=110)
+                     cwd=dest,env=child,stdin=subprocess.DEVNULL,capture_output=True,timeout=300 if keyboard else 110)
     if r.returncode:
         q.report("FAILURE",code=r.returncode,error=q.decode(r.stderr)[:520])
     q.require(r.returncode==0,"Application inspector failed")

@@ -1,0 +1,107 @@
+"""Checks on observed UIA names, focus, keyboard transitions and visible frame samples."""
+import re
+
+
+def assess(rows, stage, image):
+    verdicts = {}
+    def verify(key, condition):
+        if key in verdicts:
+            raise ValueError("Duplicate UI assertion "+key)
+        verdicts[key]=bool(condition)
+    windows=[row for row in rows if row["status"]=="window"]
+    verify("owned-window",len(windows)==1 and windows[0]["winTitle"]=="Network Twin"
+           and windows[0]["active"] and windows[0]["session"]>0)
+    if not windows:
+        return verdicts
+    renderer={s["name"].lower():s["sha"] for s in windows[0]["renderer"] if s["location"]}
+    verify("verified-provider",renderer=={
+        "opengl32.dll":"f2b6fcd9b8d2b39b8f0db214b30c87aa9ed3dddc4708292c80a932ca124f9f34",
+        "libgallium_wgl.dll":"3085cb1029cb3b55ef7236c79e631503875c1eb9fc6b1c76b35a7b7fa7df7c8e"})
+    verify("bound-desktop",bool(re.fullmatch("[0-9a-f]{64}",image)))
+    series=[e for e in rows if e["status"]=="tree"]
+    if len(series)<8:
+        verify("enough-frames",False)
+        return verdicts
+    verify("live-windows-tree",all(s["root"]=="Network Twin" and s["count"]>=5 and s["foreground"]
+                                    and s["class"]=="Window Class" for s in series))
+    verify("title-and-process",all(s["mode"]=="software" for s in series)
+           and [s["iteration"]for s in series]==list(range(len(series))))
+    verify("actual-key-input",all(r["pressed"]for r in series[1:]))
+    verify("real-paint",all(re.fullmatch(r"\d+x\d+/\d+x\d+/\d+/[0-9a-f]{64}",t["frame"])
+           and int(t["frame"].split("/")[2])>20 for t in series))
+    verify("frame-changes",len(set(s["frame"]for s in series))>=6)
+    verify("closed-observation",rows[-1]["status"]=="observed")
+    for scene in series:
+        elements=[]
+        chunks=[r for r in rows if r["status"]=="elements" and r["iteration"]==scene["iteration"]]
+        for chunk in chunks:
+            if chunk["start"]!=len(elements):
+                raise ValueError("Missing accessibility block")
+            elements.extend(chunk["elements"])
+        scene["elements"]=elements
+    verify("tree-enumeration",all(len(s["elements"])==s["count"] for s in series))
+    def where(key):
+        return [s for s in series if s["sent"]==key]
+    def at(key):
+        found=where(key)
+        if not found:raise ValueError("Required keyboard operation missing "+key)
+        return found[0]
+    def names(s):
+        return [e["name"]for e in s["elements"]]
+    def role(s,name,kind):
+        return any(e["name"]==name and e["role"]==kind for e in s["elements"])
+    def check_names(s):
+        return all(e["name"].strip() for e in s["elements"] if e["active"] and e["tab"])
+    def focus(s):
+        return s["keyboard"]
+    first=series[0]
+    verify("initial-names",check_names(first))
+    verify("forward-focus",focus(series[1]) and focus(series[2]) and focus(series[1])!=focus(series[2]))
+    verify("reverse-focus",focus(series[3]) and focus(series[3])==focus(series[1]))
+    verify("visible-keyboard-ring",all(len(s["edge"])==3 and min(s["edge"][:2])>=22 for s in series[1:4]))
+    verify("finder",role(at("{F6}"),"Find a control","Edit") and focus(at("{F6}"))=="Find a control")
+    verify("escape-restores-focus",focus(series[5])==focus(series[3]) and "Find a control" not in names(series[5]))
+    target={"S1":"Source ledger","S2":"Request timeline","S3":"S1 Evidence","S4":"S3 Compare"}[stage]
+    confirm=at("{ENTER}")
+    verify("finder-moves-focus",focus(confirm)==target and "Find a control" not in names(confirm))
+    if stage=="S1":
+        verify("finder-no-early-action","2 configured members"in names(confirm))
+        verify("keyboard-activate","PHYSICAL INPUTS"in names(at("activate0")))
+    if stage=="S2":
+        verify("timeline",role(at("activate2"),"Request timeline","Text"))
+    if stage=="S4":
+        verify("study-switch",len({at("^I")["frame"],at("^P")["frame"],at("^3")["frame"]})==3)
+        verify("findings-search",focus(at("^F"))=="Find text, ID or pointer")
+        verify("return-to-compare",any("S3 / COMPARE"in n for n in names(at("activate3"))))
+    if stage!="S1":
+        verify("evidence-route","2 configured members"in names(at("activate1")))
+    # The last, shared exercise operates on actual S1 controls inherited by all stages.
+    ledger=at("^2")
+    inspect=series[ledger["iteration"]-1]
+    verify("actual-answer",all(s in names(inspect)for s in (
+           "2 configured members","Lower bound","1 observed · E1 · total unknown","ca5a25a1a604fd47")))
+    verify("source-ledger","PHYSICAL INPUTS" in names(ledger) and role(ledger,"Find source ID or value","Edit"))
+    verify("exercise-selector",any(e["name"] and e["role"]=="ComboBox" for e in ledger["elements"]))
+    verify("source-focus",focus(series[ledger["iteration"]+1])=="Find source ID or value")
+    verify("filter-selects-B1","l1-2"in names(at("filter"))and "l1-1"not in names(at("filter")))
+    verify("hidden-selection","Selected row is outside the current filter."in names(at("nomatch"))
+           and "No matching lines." in names(at("nomatch")))
+    verify("recovered-selection",all(n in names(at("clear"))for n in ("l1-1","l1-2"))
+           and focus(at("clear"))=="Find source ID or value")
+    history=where("^3")[-1]
+    verify("history-names",all(role(history,s,"Edit")for s in (
+           "Reviewer","Open question","Unresolved step","Next owner","Completed steps")))
+    verify("limited-handoff","Limited handoff"in names(at("^4")))
+    verify("inherited-controls-named",all(check_names(s)for s in (inspect,ledger,history,at("^4"))))
+    def height(scene):
+        return next((item["rect"][3] for item in scene["elements"]
+                    if item["role"]=="Button" and item["name"]=="Inspection" and len(item["rect"])==4),0)
+    base=height(inspect)
+    for factor in (150,200):
+        zoom=at("zoom"+str(factor))
+        check=series[zoom["iteration"]+2]
+        verify("app-zoom-"+str(factor),base>0 and abs(100*height(zoom)/base-factor)<6)
+        verify("app-zoom-search-"+str(factor),focus(check)=="Find source ID or value"
+               and len(check["edge"])==3 and min(check["edge"][:2])>0)
+    verify("reset",base>0 and height(series[-1])==base and "2 configured members"in names(series[-1]))
+    return verdicts

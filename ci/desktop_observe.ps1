@@ -76,6 +76,22 @@ public static class TestWindow {
     if(mod!=0)seq.Add(new Input{type=1,key=(ushort)mod,flags=2});
     return SendInput((uint)seq.Count,seq.ToArray(),40)==seq.Count;
   }
+  public static int[] EdgeColors(IntPtr h,int x,int y,int w,int height) {
+    int[] result=new int[3];
+    if(GetForegroundWindow()!=h || w<8 || height<8 || w>3000 || height>2000)return result;
+    var box=new System.Drawing.Rectangle(x,y,w,height);
+    if(!System.Windows.Forms.SystemInformation.VirtualScreen.Contains(box))return result;
+    using(var bmp=new System.Drawing.Bitmap(w,height)){
+      using(var g=System.Drawing.Graphics.FromImage(bmp))g.CopyFromScreen(box.Location,System.Drawing.Point.Empty,box.Size);
+      for(int j=0;j<height;j++)for(int i=0;i<w;i++){
+        if(i>4 && j>4 && i<w-5 && j<height-5)continue;
+        var c=bmp.GetPixel(i,j);
+        if(c.R<35&&c.G<35&&c.B<35)result[0]++;
+        if(c.R>235&&c.G>235&&c.B>235)result[1]++;
+      }
+    }
+    result[2]=2*(w+height);return result;
+  }
   public static string Frame(IntPtr h) {
     Rect rc;
     var tl=new System.Drawing.Point(0,0);
@@ -137,17 +153,60 @@ try {
  Write-View $screen
  $keys=@('','{TAB}','{TAB}','^2','^3','^4','^1')
  if($stage -ne 'S1'){$keys=@('','{TAB}','{TAB}','{TAB}','{TAB}','+{TAB}')}
+ $checking=$env:NTW_SUITE -eq 'keyboard'
+ if ($checking) {
+   $keys=@('','{TAB}','{TAB}','+{TAB}','{F6}','{ESC}')
+   if($stage -eq 'S1') { $keys+=@('{F6}','findled','{ENTER}','activate0') }
+   if($stage -eq 'S4') {
+      $keys+=@('^I','^3','^P','^1','^F','{ESC}','{F6}','find3','{ENTER}','activate3')
+   }
+   if($stage -in 'S3','S4') { $keys+=@('{F6}','find1','{ENTER}','activate1') }
+   if($stage -eq 'S2') { $keys+=@('{F6}','find2','{ENTER}','activate2','{F6}','find1','{ENTER}','activate1') }
+   $keys+=@('^1','^2','^F','filter','{F3}','nomatch','clear','+{F3}','^3','^4','^1','^0','zoom150','^2','^F','^1','zoom200','^2','^F','^0','^1')
+ }
+ $focus=@()
  for ($i=0;$i -lt $keys.Count;$i++) {
-   Start-Sleep -Milliseconds 1500
+   Start-Sleep -Milliseconds $(if($checking -and $i -gt 0){150}else{1550})
    $proc.Refresh()
    if ($proc.HasExited) { Write-View @{mode=$env:NTW_MODE; status='exit-after-window';code=$proc.ExitCode}; return }
    $pressed=$false
    if ($i -gt 0 -and [TestWindow]::GetForegroundWindow() -eq $window){
       $key=9;$mod=0
-      if($keys[$i].StartsWith('^')){$key=[int][char]$keys[$i][1];$mod=17}
-      if($keys[$i].StartsWith('+')){$mod=16}
-      $pressed=[TestWindow]::Press($window,$proc.Id,$key,$mod)
-      Start-Sleep -Milliseconds 880
+      $keyName=$keys[$i]
+      if($keyName.StartsWith('^')){$key=[int][char]$keyName[1];$mod=17}
+      if($keyName.StartsWith('+')){$mod=16}
+      $steps=@()
+      switch ($keyName) {
+         '{F6}' {$key=117}
+         '{ESC}' {$key=27}
+         '{F3}' {$key=114}
+         '+{F3}' {$key=114}
+         '{ENTER}' { $key=if($focus.Count -eq 1 -and $focus[0].name -eq 'Find a control'){13}else{0} }
+         'activate0' {$key=if($focus.Count -eq 1 -and $focus[0].name -eq 'Source ledger'){13}else{0}}
+         'activate1' {$key=if($focus.Count -eq 1 -and $focus[0].name -eq 'S1 Evidence'){13}else{0}}
+         'activate2' {$key=if($focus.Count -eq 1 -and $focus[0].name -eq 'Request timeline'){13}else{0}}
+         'activate3' {$key=if($focus.Count -eq 1 -and $focus[0].name -eq 'S3 Compare'){13}else{0}}
+         'findled' {$steps=@(76,69,68,71)}
+         'find1' {$steps=@(83,49)}
+         'find2' {$steps=@(84,73,77,69,76)}
+         'find3' {$steps=@(83,51)}
+         'filter' {$steps=@(66,49)}
+         'nomatch' {$key=90}
+         'clear' {$steps=@(65,8)}
+         'zoom150' {$steps=@(187,187,187,187,187)}
+         'zoom200' {$steps=@(187,187,187,187,187)}
+      }
+      if ($steps.Count -gt 0){
+        $pressed=$true
+        foreach ($code in $steps) {
+            $chord=if($code -eq 187 -or ($keyName -eq 'clear' -and $code -eq 65)){17}else{0}
+            if(![TestWindow]::Press($window,$proc.Id,$code,$chord)) {$pressed=$false;break}
+            Start-Sleep -Milliseconds 170
+        }
+      } elseif ($key -gt 0) {
+        $pressed=[TestWindow]::Press($window,$proc.Id,$key,$mod)
+      }
+      Start-Sleep -Milliseconds $(if($keyName -like 'activate*' -or $keyName -match '^\^[13IP]$'){1000}else{620})
    }
    $node=[Windows.Automation.AutomationElement]::FromHandle($window)
    if($node.Current.ProcessId -ne $proc.Id){throw 'Unexpected UIA owner'}
@@ -171,8 +230,13 @@ try {
      $f=[Windows.Automation.AutomationElement]::FocusedElement
      if($null -ne $f -and $f.Current.ProcessId -eq $proc.Id){$realName=[string]$f.Current.Name}
    }catch{}
-   Write-View ([ordered]@{status='tree';cached=$cached;pressed=$pressed;class=[TestWindow]::ClassName($window);root=$node.Current.Name;frame=[TestWindow]::Frame($window);keyboard=$realName;mode=$env:NTW_MODE;iteration=$i;sent=$keys[$i];foreground=([TestWindow]::GetForegroundWindow() -eq $window);count=$texts.Count;focus=$focus;focusable=@($texts|Where-Object {$_.tab}).Count})
-   if($i -eq 0 -or $i -ge 3) {
+   $ink=@(0,0,0)
+   if($focus.Count -eq 1 -and $focus[0].rect.Count -eq 4){
+     $xy=$focus[0].rect
+     $ink=@([TestWindow]::EdgeColors($window,$xy[0],$xy[1],$xy[2],$xy[3]))
+   }
+   Write-View ([ordered]@{status='tree';edge=$ink;cached=$cached;pressed=$pressed;class=[TestWindow]::ClassName($window);root=$node.Current.Name;frame=[TestWindow]::Frame($window);keyboard=$realName;mode=$env:NTW_MODE;iteration=$i;sent=$keys[$i];foreground=([TestWindow]::GetForegroundWindow() -eq $window);count=$texts.Count;focus=$focus;focusable=@($texts|Where-Object {$_.tab}).Count})
+   if($checking -or $i -eq 0 -or $i -ge 3) {
     for($j=0;$j -lt [Math]::Min(160,$texts.Count);$j+=12) {
        Write-View ([ordered]@{status='elements';mode=$env:NTW_MODE;iteration=$i;start=$j;elements=@($texts|Select-Object -Skip $j -First 12)})
     }
