@@ -30,19 +30,37 @@ fn main() {
             }
             args[i] = p.file_name().expect("import file name").to_owned();
         }
+        // The library name is part of GNU's generated COFF symbol namespace.
+        // Keep separate namespaces for two crates importing the same Windows DLL.
+        let unit = env::var("NTW_IMPORT_UNIT").expect("Cargo unit identity");
+        assert!(!unit.is_empty() && unit.bytes().all(|x| x.is_ascii_alphanumeric() || x == b'_'));
+        let stable = format!("{}_{}", unit, args[out].to_str().unwrap());
+        let path = dir.join(&stable);
+        assert!(path.parent() == Some(dir) && !path.exists());
+        args[out] = stable.into();
         let dlltool = PathBuf::from(env::var_os("NTW_GNU_DLLTOOL").expect("pinned GNU tool"));
         assert!(dlltool.is_absolute() && dlltool.is_file());
         let mut log = OpenOptions::new()
             .create(true).append(true).open(root.join("import-count")).unwrap();
         log.write_all(b"1").expect("record import call");
-        let mut c = Command::new(dlltool);
-        c.current_dir(dir).args(args);
-        c
+        let result = Command::new(dlltool).current_dir(dir).args(args)
+            .status().expect("run GNU dlltool");
+        if !result.success() {
+            process::exit(result.code().unwrap_or(1));
+        }
+        assert!(path.is_file() && !path.is_symlink() && !lib.exists());
+        std::fs::rename(path, lib).expect("provide import library to rustc");
+        return;
     } else {
         // Cargo passes the real compiler followed by its original arguments.
         let mut c = Command::new(&args[0]);
         c.args(&args[1..]);
         if args.iter().any(|s| s == "--crate-name") && !args.iter().any(|s| s == "--target") {
+            let name = args.windows(2).find(|a| a[0] == "--crate-name").unwrap()[1]
+                .to_str().unwrap();
+            let id = args.iter().filter_map(|s| s.to_str())
+                .find_map(|s| s.strip_prefix("metadata=")).unwrap_or("probe");
+            c.env("NTW_IMPORT_UNIT", format!("{name}_{id}"));
             c.arg("-C").arg(format!("dlltool={}", tool.display()));
         }
         c
