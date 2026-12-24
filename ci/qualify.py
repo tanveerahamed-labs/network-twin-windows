@@ -446,8 +446,8 @@ def run_native(inputs, gate):
     require(inventory(folder)==before,"Staged diagnostic changed")
 
 
-def main():
-    global root, control, stage, spec, source, trial, target, environment, binary
+def initialize():
+    global root, control, stage, spec, source, trial, target, environment
     require(os.name=="nt" and os.environ.get("GITHUB_ACTIONS")=="true" and
             os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted" and
             os.environ.get("GITHUB_REPOSITORY_ID")=="1509603043" and
@@ -472,6 +472,12 @@ def main():
         LIBRARY_PATH=r"C:\Windows\System32",RUST_BACKTRACE="0")
     report("BEGIN",stage=stage,lane=lane,head=spec["head"],control=os.environ["GITHUB_SHA"])
     prepare()
+    return lane
+
+
+def main():
+    global binary
+    lane=initialize()
     issues=[]
     def gate(name, fn):
         try:
