@@ -1,0 +1,126 @@
+{
+  "upstream": "https://repo.msys2.org/mingw/ucrt64/",
+  "verified_utc": "2026-12-24",
+  "packages": [
+    {
+      "filename": "mingw-w64-ucrt-x86_64-cc-libs-16.2.0-8-any.pkg.tar.zst",
+      "bytes": 2495,
+      "sha256": "6c8823be8eb5631d68eeb38d7101942a5dfef5822dd2b1c92116f75c4bd08727",
+      "sig_sha256": "9a59f00e9e9db3cb344d782fb9e1ffd7f16af8a9cdd7395188bd1b7ba9cf183b"
+    },
+    {
+      "filename": "mingw-w64-ucrt-x86_64-clang-libs-23.1.8-1-any.pkg.tar.zst",
+      "bytes": 30728081,
+      "sha256": "acd98a2c96b87c4d77ee664645ed06b9a52dab6979fdab3f465994ce8191bf02",
+      "sig_sha256": "5f69e162c14c3a700226fbf25efd94ba9ca2b0779e35e01c5063f2413f186444"
+    },
+    {
+      "filename": "mingw-w64-ucrt-x86_64-gettext-runtime-1.0-1-any.pkg.tar.zst",
+      "bytes": 417977,
+      "sha256": "ba693dda4ac375af76ce481ff3a6e7481286546cc7dc6d56c7021dae34084157",
+      "sig_sha256": "4754e870d55cacb5e7e3707313b68edb29d2598cc7a1ee399c74715007f38c4d"
+    },
+    {
+      "filename": "mingw-w64-ucrt-x86_64-libffi-3.8.3-1-any.pkg.tar.zst",
+      "bytes": 55126,
+      "sha256": "b34142533d04a900377450afd19f634a520cb2bd22d44ab42bdd6de4c35191f5",
+      "sig_sha256": "f83434d923f3b16c51ef13fa7f64ca7aabea2731d3f61e81fc59d6b0e442d971"
+    },
+    {
+      "filename": "mingw-w64-ucrt-x86_64-libgcc-16.2.0-8-any.pkg.tar.zst",
+      "bytes": 89538,
+      "sha256": "433e7e569d38ceae215c996aa60ed3c0a554c83e021799d942895ab2bf47f517",
+      "sig_sha256": "cc9b11901b400f27532ca16de1004be963c93dbad05b6beb75ef74ec0c883db9"
+    },
+    {
+      "filename": "mingw-w64-ucrt-x86_64-libiconv-1.19.1-1-any.pkg.tar.zst",
+      "bytes": 742799,
+      "sha256": "8a45dc317a285a036bddd79e01505d67b79e44ff49fc3f6e7177a5ea98d098cf",
+      "sig_sha256": "2090df1911c3adbe74fc01b5cb200c07c5fe44f14984450ced85f1dec84ad7fe"
+    },
+    {
+      "filename": "mingw-w64-ucrt-x86_64-libstdc++-16.2.0-8-any.pkg.tar.zst",
+      "bytes": 960636,
+      "sha256": "6da2ca3989e0f9c35ba9e7caad102a4d616d579985c68dd0f03169c950a524af",
+      "sig_sha256": "8cc6e44f9649a02a7fa953bc48cad29154a3f7c873f04d4b4bfe0b22239c7471"
+    },
+    {
+      "filename": "mingw-w64-ucrt-x86_64-libsystre-1.0.2-3-any.pkg.tar.zst",
+      "bytes": 8603,
+      "sha256": "62f564b1395d4862db1599b77f6588c32de5c80936845751cf369b31eee1560b",
+      "sig_sha256": "309e932a109cf308d03005f82c91786714e222904c499c6d164d0f1456de513f"
+    },
+    {
+      "filename": "mingw-w64-ucrt-x86_64-libtre-0.9.0-2-any.pkg.tar.zst",
+      "bytes": 82227,
+      "sha256": "d50f22545c50d7c0cd584474bba83f0c7a2cd8aab1aed1ad6c1f9c6452f3c4fc",
+      "sig_sha256": "35f28b414e9c1b0ee8c30d0736c0914a17c691317a358b3f9db62b0041bc8e9a"
+    },
+    {
+      "filename": "mingw-w64-ucrt-x86_64-libva-2.24.1-1-any.pkg.tar.zst",
+      "bytes": 246531,
+      "sha256": "bd3c2aabe37534f17aaa11a5d846034b56b6890767abcbfb2e8c3fd9153a1a6f",
+      "sig_sha256": "68916378f9c5cd63b7547616f669cfef180bca3716a807213b475869e75fe545"
+    },
+    {
+      "filename": "mingw-w64-ucrt-x86_64-libwinpthread-14.0.0.r777.g38da246f8-2-any.pkg.tar.zst",
+      "bytes": 39344,
+      "sha256": "521ff237e112e56378d0a29457e88dabdccc1d8d1718d26cd813ab22e25ea875",
+      "sig_sha256": "64f0ddd3357c0808a29a0fe6f7fa3d70ac4bc56c352100e6d6e433ae115fd119"
+    },
+    {
+      "filename": "mingw-w64-ucrt-x86_64-libxml2-2.15.4-3-any.pkg.tar.zst",
+      "bytes": 1003188,
+      "sha256": "e774c85139c004ce9b4085474d6b3450526c718d2e8c555a87e47adc11f376b1",
+      "sig_sha256": "359b4bc76b15a906b472d82532fde99defcb531abf50fa8f9cf23171c92f6987"
+    },
+    {
+      "filename": "mingw-w64-ucrt-x86_64-llvm-libs-23.1.8-1-any.pkg.tar.zst",
+      "bytes": 42918141,
+      "sha256": "e3f04c9b721395f1ad550cb8789d1bce7b589d10b05b5683a1a7267c9983c9e9",
+      "sig_sha256": "1aa0b7f6717bdd5d1f188a7c7993611bb5c21779a3ee136ad9a1cdfb02a871c0"
+    },
+    {
+      "filename": "mingw-w64-ucrt-x86_64-mesa-26.3.3-1-any.pkg.tar.zst",
+      "bytes": 24932378,
+      "sha256": "7499acea27b94137fa23c21b3671a57e2ea9450810a804f80c3046cac27242d5",
+      "sig_sha256": "16468f33786e0b43049e70940d99736bbcb928e6e95f7b502b9ece9c8611b0d0"
+    },
+    {
+      "filename": "mingw-w64-ucrt-x86_64-spirv-llvm-translator-23.1.2-1-any.pkg.tar.zst",
+      "bytes": 2525564,
+      "sha256": "b0420d0c8b869f3ca67ca392d735fad491fc886b9a955bd37e67967ac30dbe91",
+      "sig_sha256": "907757fbe25370cde72311ee4eebb7dc7808623cfef643f0167c00937c4b33aa"
+    },
+    {
+      "filename": "mingw-w64-ucrt-x86_64-spirv-tools-3~1.4.370.0-1-any.pkg.tar.zst",
+      "bytes": 6123748,
+      "sha256": "84c13704bb9961326b32bbbf011c1d2288ac6b649ad28368eff44e88143f0450",
+      "sig_sha256": "0f8b3612a9ae88fdf799c953251a0bb00c2358cb03be0ed97328ba7a06b4a619"
+    },
+    {
+      "filename": "mingw-w64-ucrt-x86_64-tzdata-2026f-1-any.pkg.tar.zst",
+      "bytes": 225917,
+      "sha256": "dd8af2f770b3241d8c299343c12cd4d7e3b94c47195608158d28788a01575323",
+      "sig_sha256": "bb37a04bfccf491f157a3d3e5a80f16347d79cf95a54781c27f1dc89f6b729f9"
+    },
+    {
+      "filename": "mingw-w64-ucrt-x86_64-vulkan-loader-1~1.4.370.0-1-any.pkg.tar.zst",
+      "bytes": 256244,
+      "sha256": "da83d84bfc81bc2399eb5e0b7f3db3a83a713f6cd079738dd2e2c3d14a771393",
+      "sig_sha256": "46de1dc6cfc2e8c66b45e56d1b159a316cff746f57f53eae7cdc5abb28147209"
+    },
+    {
+      "filename": "mingw-w64-ucrt-x86_64-zlib-1.4-3-any.pkg.tar.zst",
+      "bytes": 924740,
+      "sha256": "6fdf77245cf360cb487e5494178092fc6108fdc6271f8c058af84cf679be9356",
+      "sig_sha256": "deb3b5e07d5a4720ebdbf29c7a67a207952b20381329e9e5ad6280ff20df3544"
+    },
+    {
+      "filename": "mingw-w64-ucrt-x86_64-zstd-1.6.0-1-any.pkg.tar.zst",
+      "bytes": 564732,
+      "sha256": "d3595d9ea9f2f8dc40c497c7386a4a666479833d9b46cc3a4ea8b70cf524e0e5",
+      "sig_sha256": "87baf55512a58a04175320801ba8abeabc5d2a57cafe2ef1b49b3c5d3c55ef3d"
+    }
+  ]
+}
