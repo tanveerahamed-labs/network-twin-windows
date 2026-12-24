@@ -8,6 +8,12 @@ run-name: Windows ${{ inputs.stage }} verification
         required: true
         type: choice
         options: [S4, S3, S2, S1]
+      recovery:
+        description: Exceptional build matrix for a recorded timeout
+        required: false
+        type: choice
+        default: normal
+        options: [normal, S3-51520149399]
 permissions:
   contents: read
 concurrency:
@@ -22,7 +28,7 @@ jobs:
       matrix:
         lane: [native, package]
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: ${{ ((inputs.stage == 'S3' && inputs.recovery == 'S3-51520149399')) && 45 || 30 }}
     steps:
       - name: Read the reviewed control and frozen Git objects
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
