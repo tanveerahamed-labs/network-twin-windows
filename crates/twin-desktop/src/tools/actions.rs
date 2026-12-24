@@ -164,14 +164,15 @@ impl Panel {
                     ui.label(small("Read-only comparison. Use an Assets sheet with name, site and asset_id."));
                 }
                 Study::Validity=>{
-                    ui.label(small("Windows rules"));
+                    ui.label(small(if cfg!(target_os = "linux") { "Portable UTC only · named Windows zones unavailable" } else { "Windows rules" }));
                     for (label,zone) in [("Computer",None),("UTC",Some("UTC")),("Eastern",Some("Eastern Standard Time")),("Pacific",Some("Pacific Standard Time"))]{
-                        let selected=page.zone_request.as_deref()==zone;
+                        if cfg!(target_os = "linux") && zone != Some("UTC") { continue; }
+                        let selected=cfg!(target_os = "linux") || page.zone_request.as_deref()==zone;
                         if tab(ui,label,selected).clicked(){
                             let mut next=page.as_ref().clone();
                             self.run(ui.ctx(),false,move |_|{
                                 let Analysis::Validity(v)=&next.session.output().analysis else{anyhow::bail!("select a time window")};
-                                next.zone=Some(windows_time::project(v,zone)?);
+                                next.zone=Some(tools::display_time(v,zone)?);
                                 next.zone_request=zone.map(str::to_owned);
                                 Ok(Finished::study(next))
                             });
@@ -273,6 +274,8 @@ impl Panel {
                 .parent()
                 .context("missing exercise directory")?
                 .join("examples/t1/x10-limited");
+            #[cfg(target_os = "linux")]
+            let profile = twin_runtime::input::private_directory(&profile)?;
             let req = replay::Request {
                 bundle: &folder.join("bundle"),
                 authority: &folder.join("authority"),

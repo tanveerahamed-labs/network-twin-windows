@@ -270,7 +270,7 @@ mod tests {
     use super::*;
     #[test]
     fn partial_staging_removes_only_the_new_files() {
-        let folder = std::env::temp_dir().join(format!(
+        let folder = crate::input::private_temp().join(format!(
             "staging-check-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()

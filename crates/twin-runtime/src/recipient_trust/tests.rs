@@ -19,7 +19,7 @@ impl Example {
             .nth(2)
             .unwrap()
             .join("examples/t1/x10-limited");
-        let profile = std::env::temp_dir().join(format!(
+        let profile = crate::input::private_temp().join(format!(
             "t1-recipient-{}-{}",
             std::process::id(),
             SystemTime::now()
@@ -27,6 +27,7 @@ impl Example {
                 .unwrap()
                 .as_nanos()
         ));
+        #[cfg(windows)]
         assert!(
             profile
                 .to_string_lossy()

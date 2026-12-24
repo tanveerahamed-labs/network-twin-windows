@@ -13,9 +13,25 @@ use std::{
 };
 use twin_core::{reason::Mode, *};
 static SERIAL: AtomicU64 = AtomicU64::new(1);
+#[cfg(windows)]
 const WORK: &str = r"C:\NetworkTwin\Private\S3\R6\attempts";
+fn attempt_directory() -> Result<Dir> {
+    #[cfg(windows)]
+    {
+        Dir::open(std::path::Path::new(WORK))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let path = std::env::var_os("TWIN_ATTEMPTS")
+            .ok_or_else(|| anyhow::anyhow!("TWIN_ATTEMPTS is required"))?;
+        input::private_handle(std::path::Path::new(&path))
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    anyhow::bail!("private attempts unsupported on this platform")
+}
+
 pub(crate) fn next(kind: &str) -> Result<PathBuf> {
-    let dir = Dir::open(std::path::Path::new(WORK))?;
+    let dir = attempt_directory()?;
     let time = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
     let counter = SERIAL.fetch_add(1, Ordering::Relaxed);
     Ok(dir.path.join(format!(
@@ -71,15 +87,60 @@ fn publish(dir: &Dir, object: &str, data: &[u8]) -> Result<()> {
         verify_public(file, data)
     })
 }
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn publish(dir: &Dir, object: &str, data: &[u8]) -> Result<()> {
-    let mut out = OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .open(dir.path.join(object))?;
-    out.write_all(data)?;
-    out.sync_all()?;
+    use std::io::Seek;
+    publish_new(dir, object, |file| {
+        file.write_all(data)?;
+        file.sync_all()?;
+        file.rewind()?;
+        verify_public(file, data)
+    })
+}
+
+/// Prepare a private file under the checked directory handle. A concurrent
+/// winner is never overwritten. The caller reopens and verifies its bytes.
+#[cfg(target_os = "linux")]
+fn publish_new(
+    dir: &Dir,
+    object: &str,
+    prepare: impl FnOnce(&mut File) -> Result<()>,
+) -> Result<()> {
+    use rustix::fs::{AtFlags, Mode, OFlags, RenameFlags, openat, renameat_with, unlinkat};
+    let parent = dir.handle();
+    let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+    let id = SERIAL.fetch_add(1, Ordering::Relaxed);
+    let part = format!(".intake-{}-{nonce}-{id}.part", std::process::id());
+    let flags = OFlags::CREATE | OFlags::EXCL | OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOFOLLOW;
+    let mut file = File::from(openat(
+        parent,
+        part.as_str(),
+        flags,
+        Mode::RUSR | Mode::WUSR,
+    )?);
+    let result = prepare(&mut file).and_then(|()| {
+        match renameat_with(
+            parent,
+            part.as_str(),
+            parent,
+            object,
+            RenameFlags::NOREPLACE,
+        ) {
+            Ok(()) => Ok(true),
+            Err(rustix::io::Errno::EXIST) => Ok(false),
+            Err(e) => Err(e.into()),
+        }
+    });
+    if !matches!(result, Ok(true)) {
+        unlinkat(parent, part.as_str(), AtFlags::empty())?;
+    }
+    result?;
+    parent.sync_all()?;
     Ok(())
+}
+#[cfg(not(any(windows, target_os = "linux")))]
+fn publish(_: &Dir, _: &str, _: &[u8]) -> Result<()> {
+    anyhow::bail!("private publication unsupported on this platform")
 }
 /// Only the card-matched branch in begin can archive a role. Always reopen
 /// and check the final object, including a concurrent publisher's winner.

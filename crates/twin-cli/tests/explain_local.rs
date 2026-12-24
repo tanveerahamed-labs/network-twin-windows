@@ -10,7 +10,8 @@ use std::{
 };
 static N: AtomicU64 = AtomicU64::new(1);
 fn folder() -> PathBuf {
-    let tmp = std::env::temp_dir();
+    let tmp = twin_runtime::input::private_temp();
+    #[cfg(windows)]
     assert!(
         tmp.to_string_lossy()
             .to_ascii_lowercase()
@@ -30,7 +31,7 @@ fn folder() -> PathBuf {
 }
 fn cli(dir: &Path, args: &[&str], success: bool) -> Output {
     let base = PathBuf::from(std::env::var_os("TWIN_PAIR").unwrap());
-    let output = Command::new(base.join("twin.exe"))
+    let output = Command::new(base.join(format!("twin{}", std::env::consts::EXE_SUFFIX)))
         .current_dir(dir)
         .args(["explain", "--json"])
         .args(args)

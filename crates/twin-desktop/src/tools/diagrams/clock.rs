@@ -151,14 +151,23 @@ pub(super) fn show(ui: &mut Ui, r: &Report, p: &Projection) {
             text(
                 ui,
                 format!(
-                    "UTC determines validity. Windows display zone  ·  {}",
+                    "UTC determines validity. {}  ·  {}",
+                    if cfg!(target_os = "linux") {
+                        "Portable UTC"
+                    } else {
+                        "Windows display zone"
+                    },
                     p.zone_id
                 ),
             );
         } else {
             ui.label(
                 headline(
-                    "Windows timestamps do not match this report. Showing UTC only.",
+                    if cfg!(target_os = "linux") {
+                        "Portable display mismatch. Showing the original UTC instants only."
+                    } else {
+                        "Windows timestamps do not match this report. Showing UTC only."
+                    },
                     14.,
                 )
                 .color(RED),

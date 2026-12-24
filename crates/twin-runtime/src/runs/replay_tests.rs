@@ -12,7 +12,7 @@ fn cancel_in_replay(position: u64, label: &str, requested: bool, interruption: b
         position,
         SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
     );
-    let folder = std::env::temp_dir().join(name);
+    let folder = crate::input::private_temp().join(name);
     fs::create_dir(&folder)?;
     let path = folder.join("origin.jsonl");
     let restart = folder.join("resume.jsonl");
@@ -195,7 +195,7 @@ fn replay_after_a_duplicate_fences_the_verified_boundary_and_restarts_from_zero(
         budget: 137,
         inputs: &inputs,
     };
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::input::private_temp().join(format!(
         "r5-sparse-{}-{}",
         std::process::id(),
         SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()

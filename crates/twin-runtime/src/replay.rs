@@ -346,7 +346,7 @@ mod tests {
     use super::*;
     use std::fs;
     fn temp(tag: &str) -> std::path::PathBuf {
-        let tmp = std::env::temp_dir().join(format!(
+        let tmp = crate::input::private_temp().join(format!(
             "training-v-{tag}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
@@ -354,6 +354,7 @@ mod tests {
                 .unwrap()
                 .as_nanos()
         ));
+        #[cfg(windows)]
         assert!(
             tmp.to_string_lossy()
                 .to_ascii_lowercase()
