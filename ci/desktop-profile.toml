@@ -1,6 +1,0 @@
-# Windows verification packages only. The worker and the Wasm readers keep their original profiles.
-[profile.dev.package.twin-cli]
-strip = "symbols"
-
-[profile.dev.package.twin-desktop]
-strip = "symbols"

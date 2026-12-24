@@ -1,5 +1,5 @@
-name: CLI package selection experiment
-run-name: Windows CLI feature experiment
+name: Measure Windows desktop distribution
+run-name: Windows desktop references
 'on':
   workflow_dispatch:
 permissions:
@@ -8,10 +8,15 @@ concurrency:
   group: network-twin-private-windows
   cancel-in-progress: false
 jobs:
-  isolate:
+  reference:
     if: github.repository == 'tanveerahamed-labs/network-twin-windows' && github.event.repository.private == true && github.ref == 'refs/heads/main' && github.run_attempt == 1
     runs-on: windows-2025
-    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        stage: [S1, S2, S3, S4]
+    timeout-minutes: ${{ matrix.stage == 'S1' && 25 || matrix.stage == 'S2' && 33 || matrix.stage == 'S3' && 52 || 54 }}
     steps:
       - name: Read the reviewed control and frozen Git objects
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -22,9 +27,11 @@ jobs:
           submodules: false
           lfs: false
           show-progress: false
-      - name: Compare two independent builds at the same location
+      - name: Measure ordinary and capture files on an isolated host
         shell: pwsh
+        env:
+          MEASURE_STAGE: ${{ matrix.stage }}
         run: |
-          . ./ci/host.ps1 -Stage S1
-          python -I -B -X utf8 ./ci/cli_experiment.py S1 $Root probe
-          if ($LASTEXITCODE -ne 0) { throw 'CLI experiment failed' }
+          . ./ci/host.ps1 -Stage $env:MEASURE_STAGE
+          python -I -B -X utf8 ./ci/measure_package.py $env:MEASURE_STAGE $Root reference
+          if ($LASTEXITCODE -ne 0) { throw 'Reference measurement incomplete' }
