@@ -13,7 +13,7 @@ run-name: Windows ${{ inputs.stage }} verification
         required: false
         type: choice
         default: normal
-        options: [normal, S3-51520149399, cold-repro]
+        options: [normal, S3-51520149399, cold-repro, full-desktop]
 permissions:
   contents: read
 concurrency:
@@ -31,7 +31,7 @@ jobs:
       matrix:
         lane: [native, package]
     runs-on: windows-2025
-    timeout-minutes: ${{ inputs.recovery == 'cold-repro' && 55 || ((inputs.stage == 'S3' && inputs.recovery == 'S3-51520149399')) && 45 || 30 }}
+    timeout-minutes: ${{ inputs.recovery == 'full-desktop' && (inputs.stage == 'S1' && 30 || inputs.stage == 'S2' && 45 || inputs.stage == 'S3' && 60 || 70) || inputs.recovery == 'cold-repro' && 55 || ((inputs.stage == 'S3' && inputs.recovery == 'S3-51520149399')) && 45 || 30 }}
     steps:
       - name: Read the reviewed control and frozen Git objects
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -72,7 +72,7 @@ jobs:
           submodules: false
           lfs: false
           show-progress: false
-      - name: Compare both tested worker executables and reject missing results
+      - name: Compare the two complete packages and reject missing evidence
         shell: pwsh
         env:
           NATIVE_RECEIPT: ${{ needs.qualify.outputs.native }}
@@ -85,7 +85,9 @@ jobs:
           if ($record.head -cnotmatch '^[a-f0-9]{40}$') { throw 'Unrecognized repair' }
           $env:EXPECTED_EPOCH = git show -s --format=%ct $record.head
           if ($LASTEXITCODE -ne 0) { throw 'Missing repair commit' }
+          python -I -B -X utf8 ./ci/test_desktop.py
+          if ($LASTEXITCODE -ne 0) { throw 'Archive verification controls failed' }
           python -I -B -X utf8 ./ci/test_compare.py
-          if ($LASTEXITCODE -ne 0) { throw 'Worker comparison controls failed' }
+          if ($LASTEXITCODE -ne 0) { throw 'Package comparison controls failed' }
           python -I -B -X utf8 ./ci/compare.py
-          if ($LASTEXITCODE -ne 0) { throw 'Worker identity did not match' }
+          if ($LASTEXITCODE -ne 0) { throw 'Desktop package comparison failed' }

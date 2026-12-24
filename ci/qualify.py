@@ -12,6 +12,8 @@ import tomllib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from worker_image import fingerprint
+import desktop
+import stable_imports
 
 HOST = "x86_64-pc-windows-gnu"
 WASM = "wasm32-unknown-unknown"
@@ -396,7 +398,7 @@ def build_worker():
     return image["raw_sha256"]
 
 
-def emit_receipt(lane, folder, markers):
+def emit_receipt(lane, folder, markers, distribution):
     # Measure the exact file that the Windows tests ran. No rewriting or exclusions.
     path = folder/"twin-worker.exe"
     require(path.resolve(strict=True) == path and path.is_file(), "Missing staged worker")
@@ -416,6 +418,10 @@ def emit_receipt(lane, folder, markers):
     if stage == "S4":
         require(sha(folder/"extend-reader.wasm") == markers["TWIN_EXTEND_PIN"], "Extension changed")
         receipt["extension"] = markers["TWIN_EXTEND_PIN"]
+    require(not (set(receipt) & set(distribution)), "Receipt field collision")
+    require(distribution["pair"] == folder.name and distribution["cli"] == sha(folder/"twin.exe")
+            and distribution["desktop"] == sha(folder/"NetworkTwin.exe"), "Wrong front ends")
+    receipt.update(distribution)
     report("RECEIPT", **receipt)
     with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf8", newline="\n") as output:
         output.write(lane + "=" + json.dumps(receipt, separators=(",", ":"), sort_keys=True) + "\n")
@@ -438,7 +444,7 @@ def build_inputs():
     return markers
 
 
-def warm(marker,scope):
+def warm(marker,scope,label=None):
     common=["--locked","--offline","-j","2"]
     if scope in ["ordinary","capture"]:
         args=["cargo","build",*common,"-p","twin-cli","-p","twin-desktop"]
@@ -448,7 +454,7 @@ def warm(marker,scope):
         args=["cargo","test",*common,"--workspace","--features","twin-cli/paired-tests","--no-run"]
     else:
         raise ValueError("Unknown build step")
-    execute("prepare-"+scope,args,extra=marker)
+    execute(label or "prepare-"+scope,args,extra=marker)
 
 
 def verify_marker(components, inputs):
@@ -458,7 +464,7 @@ def verify_marker(components, inputs):
         require(components["extend-reader.wasm"]==inputs["TWIN_EXTEND_PIN"],"Different extension build")
 
 
-def run_native(inputs, gate):
+def run_native(inputs, gate, folder):
     global binary
     # These narrow tests never substitute for the independently built desktop package.
     library=[n for n in spec["native"] if n.startswith(("windows_time::","intake::"))]
@@ -472,18 +478,9 @@ def run_native(inputs, gate):
                 sorted(actual)==sorted(names), "Incomplete native test set")
         report("FOCUSED",gate=label,names=actual,filtered=int(counts[0][-1]))
     gate("native-library",lambda:select("native-runtime",["-p","twin-runtime","--lib"],library,inputs))
-    command("native-cli","cargo","build","-p","twin-cli","--locked","--offline","-j","2",extra=inputs)
-    folder=fresh(root/"native")
-    for file in ("twin.exe","twin-worker.exe"):
-        shutil.copyfile(target/"debug"/file,folder/file)
-    modules=target/WASM/"reader"
-    shutil.copyfile(modules/"twin_reader.wasm",folder/"orders-reader.wasm")
-    if stage=="S4":
-        shutil.copyfile(modules/"twin_extend.wasm",folder/"extend-reader.wasm")
-    shutil.copytree(source/"examples",folder/"examples")
     before=inventory(folder)
     verify_marker(before,inputs)
-    report("FOCUS_BINDINGS",cli=before["twin.exe"],pins=inputs,role="isolated diagnostic")
+    report("FOCUS_BINDINGS",cli=before["twin.exe"],pins=inputs,role="packaged diagnostic",pair=folder.name)
     binary=folder/"twin.exe"
     gate("native-paired",lambda:select("native-cli-paired",
          ["-p","twin-cli","--features","paired-tests","--test","paired"],
@@ -492,6 +489,76 @@ def run_native(inputs, gate):
     if stage in ("S3","S4"):
         gate("default-windows-zone",clock_replay)
     require(inventory(folder)==before,"Staged diagnostic changed")
+
+
+def require_streams(label, folder, total):
+    count = command(label, "pwsh", "-NoLogo", "-NoProfile", "-NonInteractive",
+                    "-File", control/"ci"/"streams.ps1", "-Folder", folder, timeout=120)
+    require(count == str(total), "Unexpected Windows stream count")
+
+
+def finish_desktop(pair, parts, capture):
+    """Measure the ordinary stage and keep the instrumented package separate."""
+    capture_path, instrumented = capture
+    previous = json.loads((control/"ci"/"desktop-pins.json").read_bytes())["stages"][stage]
+    expected = json.loads((control/"ci"/"distribution-pins.json").read_bytes())["stages"][stage]
+    files = desktop.inspect_tree(pair)
+    report("DESKTOP", stage=stage, pair=pair.name, **desktop.describe(files))
+    for role, path in (("cli", pair/"twin.exe"), ("desktop", pair/"NetworkTwin.exe"),
+                       ("capture", capture_path/"NetworkTwin.exe")):
+        evidence = fingerprint(path, root)
+        report("FRONTEND", role=role, **evidence)
+        require(evidence["checksum_valid"] and evidence["coff_time"] == int(environment["SOURCE_DATE_EPOCH"]),
+                "Unstable front-end image header")
+    require_streams("streams-ordinary", pair, len(files))
+    measured_capture = desktop.inspect_tree(capture_path)
+    require(set(files) == set(measured_capture), "Capture membership differs")
+    require([n for n in files if files[n] != measured_capture[n]] == ["NetworkTwin.exe"],
+            "Only the capture desktop may differ")
+    require_streams("streams-capture", capture_path, len(files))
+    for key, identity in parts.items():
+        require(files[key][1] == identity and measured_capture[key][1] == instrumented[key],
+                "Unexpected staged component")
+    # Commit the ordered paths, lengths and full file digests to the verification log.
+    rows = [[name, *values] for name, values in files.items()]
+    for i in range(0, len(rows), 12):
+        report("MEMBERS", position=i, items=rows[i:i+12])
+    archive = root/"desktop.zip"
+    recipient = fresh(root/"restored"/pair.name)
+    proof = desktop.check_archive(pair, files, archive, recipient)
+    require_streams("streams-restored", recipient, len(files))
+    work = fresh(root/"smoke")
+    for n in (1, 10, 201):
+        outputs = []
+        for name, folder in [("staged", pair), ("restored", recipient)]:
+            value = command(name+"-demo-"+str(n), folder/"twin.exe", "demo", "--case",
+                            str(n), "--json", cwd=work, timeout=175)
+            outputs.append(json.loads(value))
+        require(outputs[0] == outputs[1] and outputs[0]["public_case"] == n,
+                "The extracted application produced different answers")
+        report("RESTORED", case=n, identity=outputs[0]["identity"], scope=outputs[0]["scope"])
+    require(desktop.inspect_tree(pair) == desktop.inspect_tree(recipient) == files,
+            "Files changed during verification")
+    require(desktop.inspect_tree(capture_path) == measured_capture, "Capture changed")
+    require(sha(archive) == proof["archive"], "Verification ZIP changed")
+    proof.update(pair=pair.name, cli=parts["twin.exe"], desktop=parts["NetworkTwin.exe"],
+                 capture_pair=capture_path.name, capture_desktop=instrumented["NetworkTwin.exe"])
+    proof.update(profile=sha(control/"ci"/"import_paths.rs"),
+                 dlltool=sha(Path(environment["NTW_GNU_DLLTOOL"])))
+    calls = (root/"import-count").stat().st_size
+    require(calls > 0, "Missing import-library activity")
+    report("IMPORT_CALLS", count=calls)
+    report("DISTRIBUTION", **proof)
+    require(previous["commit"] == spec["head"], "Earlier commit differs")
+    unchanged = desktop.compare_earlier(previous, files, parts, instrumented)
+    report("PREDECESSOR", run=previous["run"], unchanged=unchanged,
+           replaced=["twin.exe", "NetworkTwin.exe"])
+    require(expected["commit"] == spec["head"] and expected["run"] != os.environ["GITHUB_RUN_ID"],
+            "Wrong independent distribution reference")
+    require(set(expected) == set(proof) | {"commit", "run"}, "Missing distribution fields")
+    for key in sorted(proof):
+        require(proof[key] == expected[key], "Different from prior package: "+key)
+    return proof
 
 
 def initialize(lanes=("native", "package")):
@@ -527,6 +594,7 @@ def main():
     global binary
     lane=initialize()
     set_build_time()
+    stable_imports.apply(sys.modules[__name__])
     issues=[]
     def gate(name, fn):
         try:
@@ -538,22 +606,19 @@ def main():
         report("PASS",gate=name)
         return value
     inputs=build_inputs()
-    if lane=="native":
-        gate("focused-native",lambda:run_native(inputs,gate))
-        gate("lint",lambda:xtask("lint","lint"))
-        verify_sources("after")
-        report("SUMMARY",stage=stage,lane=lane,commit=spec["head"],failures=issues)
-        require(not issues,"Unresolved checks "+",".join(issues))
-        emit_receipt(lane, root/"native", inputs)
-        return
-    warm(inputs,"ordinary")
+    # Select both front ends in one Cargo invocation for the same dependency features.
+    warm(inputs, "ordinary", "native-cli" if lane == "native" else "prepare-ordinary")
     ordinary=xtask("build","build")
     pair,parts=package(ordinary,"ordinary")
     verify_marker(parts,inputs)
     binary=pair/"twin.exe"
-    gate("worker-and-cases",check_worker)
-    if stage in ("S3","S4"):
-        gate("default-windows-zone",clock_replay)
+    if lane == "native":
+        gate("focused-native",lambda:run_native(inputs,gate,pair))
+        gate("lint",lambda:xtask("lint","lint"))
+    else:
+        gate("worker-and-cases",check_worker)
+        if stage in ("S3","S4"):
+            gate("default-windows-zone",clock_replay)
     def capture():
         warm(inputs,"capture")
         c,compiled=package(xtask("capture","capture"),"capture")
@@ -561,26 +626,30 @@ def main():
         for key in parts:
             if key!="NetworkTwin.exe":
                 require(compiled[key]==parts[key], "Capture changed "+key)
-    gate("capture",capture)
+        return c,compiled
+    captured=gate("capture",capture)
     def run_tests():
         warm(inputs,"test")
         data=xtask("test","test")
         check_tests(data)
         tested=package(data,"test")
         require(tested==(pair,parts),"Wrong package under test")
-    gate("integrated",run_tests)
+    if lane == "package":
+        gate("integrated",run_tests)
     def rebuild():
         again=package(xtask("rebuild","build"),"rebuild")
         require(again==(pair,parts),"Nonidentical ordinary rebuild")
     gate("rebuild",rebuild)
-    if stage=="S4":
+    if stage=="S4" and lane=="package":
         gate("installed-reader-actions",lambda:installed_reader(pair,parts))
         gate("F25-portable-comparison",lambda:field_workload(pair))
     require(package(ordinary,"after")== (pair,parts),"Staged package changed")
+    distribution = gate("complete-desktop", lambda:finish_desktop(pair, parts, captured)) if captured else None
     verify_sources("after")
     report("SUMMARY",stage=stage,lane=lane,commit=spec["head"],pair=pair.name,failures=issues)
     require(not issues,"Unresolved checks "+",".join(issues))
-    emit_receipt(lane, pair, inputs)
+    require(distribution is not None, "Desktop evidence missing")
+    emit_receipt(lane, pair, inputs, distribution)
 
 
 if __name__=="__main__":

@@ -1,4 +1,4 @@
-"""Require matching unmodified worker executables from both hosted jobs."""
+"""Require matching complete desktop packages from both hosted jobs."""
 import json
 import os
 from pathlib import Path
@@ -30,14 +30,21 @@ def validate(item, lane, stage, run, control, spec, epoch):
     expected = dict(lane=lane, run=run, control=control, stage=stage, commit=spec["head"],
                     tree=spec["tree"], lock=spec["lock_sha256"], inventory=spec["source_sha256"],
                     epoch=epoch, time=epoch, raw=True)
-    values = {"worker", "reader", "compiler", "runner", "length"}
+    numbers = {"length", "files", "file_bytes", "archive_bytes"}
+    values = {"worker", "reader", "compiler", "runner", "cli", "desktop", "pair", "capture_pair",
+              "capture_desktop", "manifest", "sized_manifest", "archive", "profile", "dlltool"} | numbers
     if stage == "S4":
         values.add("extension")
     expect(isinstance(item, dict) and set(item) == set(expected) | values, "Receipt schema")
     for key, value in expected.items():
         expect(type(item[key]) is type(value) and item[key] == value, "Unexpected field " + key)
-    expect(type(item["length"]) is int and item["length"] > 0, "Invalid image length")
-    for key in values - {"length"}:
+    for key in numbers:
+        expect(type(item[key]) is int and item[key] > 0, "Invalid size " + key)
+    expect(item["files"] == (210 if stage == "S4" else 209), "Unexpected package size")
+    expect(item["archive_bytes"] > item["file_bytes"] > item["length"], "Inconsistent sizes")
+    expect(item["capture_pair"] != item["pair"] and item["capture_desktop"] != item["desktop"],
+           "Capture must be separate")
+    for key in values - numbers:
         expect(sha256(item[key]), "Invalid digest " + key)
 
 
@@ -79,6 +86,23 @@ def check_inputs(common, inputs, worker_run):
         expect(common[key] == expected[key], "Input build disagrees on " + key)
 
 
+def check_desktop(common, data, prior_runs):
+    expect(set(data) == {"control", "stages"} and set(data["stages"]) == {"S1", "S2", "S3", "S4"},
+           "Package reference schema")
+    expect(re.fullmatch("[0-9a-f]{40}", data["control"]) and data["control"] != common["control"],
+           "Prior package build required")
+    ref = data["stages"][common["stage"]]
+    fields = {"commit", "files", "cli", "desktop", "pair", "capture_pair", "capture_desktop",
+              "manifest", "sized_manifest", "archive", "file_bytes", "archive_bytes", "profile", "dlltool"}
+    expect(set(ref) == fields | {"run"}, "Package reference fields")
+    expect(re.fullmatch("[1-9][0-9]+", ref["run"]) and ref["run"] not in (*prior_runs, common["run"]),
+           "Separate package run required")
+    for key in sorted(fields):
+        expect(type(common[key]) is type(ref[key]) and common[key] == ref[key],
+               "Previous package disagrees on " + key)
+    return ref["run"]
+
+
 def main():
     env = os.environ
     expect(env.get("GITHUB_REPOSITORY_ID") == "1509603043"
@@ -97,7 +121,10 @@ def main():
     check_reference(common, reference)
     inputs = strict_json(Path(__file__).with_name("reader-pins.json").read_text("utf8"))
     check_inputs(common, inputs, reference["run"])
-    print("NT MATCH", encode({**common, "reference_run": reference["run"], "input_run": inputs["run"]}))
+    desktop = strict_json(Path(__file__).with_name("distribution-pins.json").read_text("utf8"))
+    previous = check_desktop(common, desktop, (reference["run"], inputs["run"]))
+    print("NT MATCH", encode({**common, "reference_run": reference["run"],
+                              "input_run": inputs["run"], "package_run": previous}))
 
 
 if __name__ == "__main__":

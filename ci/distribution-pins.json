@@ -1,0 +1,73 @@
+{
+  "control": "0271f83c97c545739515ebf60f898d0701f3eef4",
+  "stages": {
+    "S1": {
+      "archive": "2d5d9f0eeedc5d75c333bc40f33aec756020e19d0f62e477b022ae811ea17f33",
+      "archive_bytes": 59190114,
+      "capture_desktop": "b380f9a1f149f6fbc676e1ce494961852af7d99322e0c1f60ac82c3f0963510d",
+      "capture_pair": "dcdf8cf08a00bd8f39b34b8818f7d77e32f05badd477fa566b22e10fa2369abf",
+      "cli": "04e1c94552b6f75c4907fcc492724df0e9c9f6d459d0c3a19fa61be681e4fe5e",
+      "commit": "49d8a90af8f4654b74fd11426a3ea13f832ff38f",
+      "desktop": "02a266bd70156a4a9db3758d77cd6f9bfed59815110735a1d3b9cb9bb4d3df1b",
+      "dlltool": "f5b83831fae22e4521f7679b274948c4f52ff09412a6baca5e201fd7b7ede557",
+      "file_bytes": 59153028,
+      "files": 209,
+      "manifest": "91749632e411c8401e7a28a6bd98584109d91186b112c002d3dca95e1ee95982",
+      "pair": "b402f3f01e49618fe65d0e9f7243cacaab71b7258710a84a750620f44a66b85c",
+      "profile": "7dab7f946a959bbdb0f397f2ff10d9af85b4491aa265f142256c92aca75ed759",
+      "run": "51619960076",
+      "sized_manifest": "ef8fcc7cb3b9f8a46de7db36f153eb9b7c8f1a6d854b712a19e5b693b89c99bf"
+    },
+    "S2": {
+      "archive": "3cf3e8cb5fbca696ae634455e03c103662254ca1679e61b1984d27377b243237",
+      "archive_bytes": 87414072,
+      "capture_desktop": "9dfdb8ff01524c1a4e9871013538f53d7457f1e584167492cdb0494bff4421b2",
+      "capture_pair": "9df4d6d9568645c1ea95200674b17ca7eb06e399e5c9b9924891323adc317667",
+      "cli": "0138d03d6bc0dd6029ee91bac8a4d0f27c3ab22649b3c78584f98ce50972aae1",
+      "commit": "97b62c34afa97f81652d6f8c65de73560ddb4f06",
+      "desktop": "03a4782b04df9e14727e79d286f9002ee143e982688c9a8cda3a81abd0612f8b",
+      "dlltool": "f5b83831fae22e4521f7679b274948c4f52ff09412a6baca5e201fd7b7ede557",
+      "file_bytes": 87376986,
+      "files": 209,
+      "manifest": "e514e52a5526ac411d8863f78ba8a03600c5fd1470f166e9f409e166195f3222",
+      "pair": "06e6bb070e2366f3ba2a82aec4c781cfdfa1975b8d14850e27efbdbd78c00c62",
+      "profile": "7dab7f946a959bbdb0f397f2ff10d9af85b4491aa265f142256c92aca75ed759",
+      "run": "51619960076",
+      "sized_manifest": "ee0cfb6c3a1579faa687bf20b517b415b7c17213d37f230dfa9d52d6e269205d"
+    },
+    "S3": {
+      "archive": "918c3f65e2fee65c1e6c0df42eb99bb67e4ebb4cf2fad903ae7c6ff6f8df7a9a",
+      "archive_bytes": 178609147,
+      "capture_desktop": "a853e1e0900d586e2dc8d020ade19fddd9465862bc58479cdc51ac75b91b3747",
+      "capture_pair": "b2572ce786f1ad2614f8adb74acd928681b32c2763ae445d126e3394096037a0",
+      "cli": "2f4dca72ee337eef4de4659ead9056e7dd79e6d8b6e366c84702904560f204a4",
+      "commit": "1cedaf0eccce02ba5514a70cd122c5c48605da54",
+      "desktop": "35ec2418f89e2fdbd880a4a98b043e5f82963b76c33f9336cefb8df9d17b0370",
+      "dlltool": "f5b83831fae22e4521f7679b274948c4f52ff09412a6baca5e201fd7b7ede557",
+      "file_bytes": 178572061,
+      "files": 209,
+      "manifest": "1fd75b4383196045034dc65d827b17790c249d95cf87e17110a953e1f2cd01c8",
+      "pair": "688c8b5d4be3f9658cc6bb6bf2514ee59cf7951ba5e177a53dae1a86be0dc4e1",
+      "profile": "7dab7f946a959bbdb0f397f2ff10d9af85b4491aa265f142256c92aca75ed759",
+      "run": "51619960076",
+      "sized_manifest": "1cf4a60bd3be4dfbd5f154f0ea1a385e96acc8b226391b198f6cb943307ddd15"
+    },
+    "S4": {
+      "archive": "ea0cc53c204c6b5028995d7ecdd51af25e0d32dda41182036eec98a8063d1147",
+      "archive_bytes": 198237821,
+      "capture_desktop": "01996dbd40037a7c86cbcbbe7ae946d898823d129f54824306b4693c885667bd",
+      "capture_pair": "f382ef4a64a7dde4332b1e66551cd6f3bced711dd03b361c7d314b51f2c24206",
+      "cli": "ffb607760472d646472c610affbe42560b177142bb06797ba32d74a8008fe8d6",
+      "commit": "47685f35b5203809b8d05d4855766395ff133102",
+      "desktop": "abd729bd9218022df35cf1533af81c0ad850891eca68362fe58c273079f12689",
+      "dlltool": "f5b83831fae22e4521f7679b274948c4f52ff09412a6baca5e201fd7b7ede557",
+      "file_bytes": 198200623,
+      "files": 210,
+      "manifest": "2a029b8343ac08c818bc3bd2ff663f34cec626908f8690a12281897b9cb440fa",
+      "pair": "435449c39059e417729869cd923248588a8efbe188f079c5ed4f27d3dff65fbe",
+      "profile": "7dab7f946a959bbdb0f397f2ff10d9af85b4491aa265f142256c92aca75ed759",
+      "run": "51619960076",
+      "sized_manifest": "05c85dae390ba5e53fbd6f0c00c428ac66e06c85baae6bc272b442bb68693575"
+    }
+  }
+}

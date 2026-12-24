@@ -1,0 +1,49 @@
+{
+  "control": "bbe8930c5d717e2ce91f5180109a3530d1413509",
+  "stages": {
+    "S1": {
+      "capture_desktop": "c2ce90455f4e31e8d36e9413dc5029e23f36c8a3f6d797b053ef2e709f76cb18",
+      "capture_pair": "0769447def8417baa5276d896c14f9c3ae98f833cb07a90a85f10882b20ae2b8",
+      "cli": "d80d1987eff941649ed4e11e9a07b1676385cdbd88f7c34b66ecc4f8549b3740",
+      "commit": "49d8a90af8f4654b74fd11426a3ea13f832ff38f",
+      "desktop": "96ee5b63b9280bb8759077af77ebe8893ac325b6b0599c987414a2c633fbba79",
+      "files": 209,
+      "manifest": "862b8e507a04bed8ecb1bbf1eae68fedbb04b2d4caa25ce5b0fb5e3fe00743eb",
+      "pair": "eed3b48056a73ffc227ac4a455b25789821889407ddfe11706dd10859b0f5225",
+      "run": "51555348735"
+    },
+    "S2": {
+      "capture_desktop": "408573a954c58994c5f14637491c692763c331eb601162ec253026747dca5ab6",
+      "capture_pair": "a29958bbfa7087979bc26847f9391c719576438e2890129a10f2cc88f1f5c573",
+      "cli": "d55cfd1b31ebe5055ba0aa1405b58e51c4c4878234094d960b5b02c84943f26b",
+      "commit": "97b62c34afa97f81652d6f8c65de73560ddb4f06",
+      "desktop": "50b8b00055a66b06828aafa17b7a72dadbce2e09e8257cd65572dc6e429dbc08",
+      "files": 209,
+      "manifest": "cf7f8ac4a4dd640f6ca9f39443b36dc52313c1bd1da204f48207fd76f152304e",
+      "pair": "c12fe1a036a97aa31f1fa1cf76d99439d570a0597e18faf8e88a48e8c0e72fab",
+      "run": "51557142661"
+    },
+    "S3": {
+      "capture_desktop": "711e33e3822937a6726ecf81052750078266fdef5dc85a23fda420b5be395629",
+      "capture_pair": "239a733a5c2e2aa74e78d2bf200e9278ca2ffd6fd540463c5be6c540da73fa62",
+      "cli": "bb673ad6a62ca4a4209b3163d47e7c2610570f9bdcb50a6ae682554027dee4f5",
+      "commit": "1cedaf0eccce02ba5514a70cd122c5c48605da54",
+      "desktop": "2c95d0574eec6acfe22302f73f224395d5bc58be22f43af80bf95e6cead39f59",
+      "files": 209,
+      "manifest": "0d53db73dcbf8c988f70b72b77a460d7c72f6032d7576bcd28f62a0eb4cf7989",
+      "pair": "1e02d5d14ba12dc58969846b15b9ac554d625ba525d597fff96a788f5320a749",
+      "run": "51560386157"
+    },
+    "S4": {
+      "capture_desktop": "3c83216202a5ba26d2e6e628410118d5d7fb8eb12f8cad52e60ee0425d3e3aa3",
+      "capture_pair": "484e2464b8182b36be583e4d283d1720a8cdfab49134c5d5fc2cec71396ed66a",
+      "cli": "90643ecd26956ed063cbcde7277cd8b2e1ad3345f74022207a12645752a23858",
+      "commit": "47685f35b5203809b8d05d4855766395ff133102",
+      "desktop": "c6289cf93c2f453e9a006c1a8ef95d5d9db7df07f90db0cdec60fa278930aa25",
+      "files": 210,
+      "manifest": "ec4f9dd48978e5258e5305c8e59d3cf5c260589a5b09140185816d6460301d92",
+      "pair": "c011466777d80af1013f226cb36fbbfc57d3663edd282618628b13965010165f",
+      "run": "51566514131"
+    }
+  }
+}

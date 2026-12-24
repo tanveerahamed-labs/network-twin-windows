@@ -17,7 +17,15 @@ class ReceiptTests(unittest.TestCase):
                          epoch=1700000000, time=1700000000, raw=True,
                          length=5400000, reader="2"*64, extension="3"*64,
                          worker="4"*64, compiler="5"*64, lane="native", runner="6"*64)
+        self.left.update(cli="8"*64, desktop="9"*64, pair="a"*64, capture_pair="b"*64,
+                         capture_desktop="c"*64, manifest="d"*64, sized_manifest="e"*64,
+                         archive="f"*64, profile="0"*64, dlltool="6"*64,
+                         files=210, file_bytes=30000000, archive_bytes=30024000)
         self.right = dict(self.left, lane="package", runner="7"*64)
+        fields = ("commit", "files", "cli", "desktop", "pair", "capture_pair", "capture_desktop", "manifest",
+                  "sized_manifest", "archive", "file_bytes", "archive_bytes", "profile", "dlltool")
+        self.packages = dict(control="1"*40, stages={
+            st: dict({k: self.left[k] for k in fields}, run="456") for st in ("S1", "S2", "S3", "S4")})
         relevant = ("commit", "epoch", "compiler", "worker", "length")
         self.ref = dict(control="c"*40, run="123", stages={
             stage: {k: self.left[k] for k in relevant} for stage in ("S1", "S2", "S3", "S4")})
@@ -104,13 +112,47 @@ class ReceiptTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare.check_inputs(self.paired(), self.inputs, self.ref["run"])
 
+    def test_package_disagreement(self):
+        for key in ("cli", "desktop", "pair", "capture_pair", "capture_desktop", "manifest",
+                    "sized_manifest", "archive", "files", "file_bytes", "archive_bytes"):
+            wrong = self.right[key]+1 if type(self.right[key]) is int else "0"*64
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                compare.compare(self.left, dict(self.right, **{key: wrong}), *self.args)
+
+    def test_same_wrong_reference(self):
+        for key in ("cli", "desktop", "pair", "capture_pair", "capture_desktop", "manifest",
+                    "sized_manifest", "archive", "file_bytes", "archive_bytes", "profile", "dlltool"):
+            for_ref = dict(self.paired(), **{key: "a"*63+"1"})
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                compare.check_desktop(for_ref, self.packages, ("123", "321"))
+
+    def test_synthetic_capture_cannot_replace_ordinary(self):
+        for key, value in (("capture_pair", self.left["pair"]), ("capture_desktop", self.left["desktop"])):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                compare.compare(dict(self.left, **{key:value}), dict(self.right, **{key:value}), *self.args)
+
+    def test_distinct_prior_run(self):
+        self.assertEqual(compare.check_desktop(self.paired(), self.packages, ("123", "321")), "456")
+        for run in ("123", "321", "654"):
+            self.packages["stages"]["S4"]["run"] = run
+            with self.subTest(run=run), self.assertRaises(ValueError):
+                compare.check_desktop(self.paired(), self.packages, ("123", "321"))
+
+    def test_invalid_size_fields(self):
+        for key in ("files", "file_bytes", "archive_bytes", "length"):
+            for value in (False, -1, 0, "1"):
+                with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                    compare.compare(dict(self.left, **{key:value}), dict(self.right, **{key:value}), *self.args)
+
     def test_stages_with_one_reader(self):
         for st in ("S1", "S2", "S3"):
             left = dict(self.left, stage=st)
             right = dict(self.right, stage=st)
+            left["files"] = right["files"] = self.packages["stages"][st]["files"] = 209
             del left["extension"], right["extension"]
             common = compare.compare(left, right, st, *self.args[1:])
             compare.check_reference(common, self.ref)
+            compare.check_desktop(common, self.packages, ("123", "321"))
             compare.check_inputs(common, self.inputs, self.ref["run"])
 
 
