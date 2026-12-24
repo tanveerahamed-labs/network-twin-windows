@@ -45,6 +45,33 @@ def fresh(directory):
     return directory
 
 
+def monitored(command, cwd, env, label, timeout, start):
+    # Only ordinary Cargo commands use this stream. Don't print arbitrary program output.
+    where = root/"progress"
+    where.mkdir(exist_ok=True)
+    std, err = where/(label+".out"), where/(label+".err")
+    with std.open("xb") as stdout, err.open("xb") as stderr:
+        p = subprocess.Popen(command, env=env, cwd=cwd, stdin=subprocess.DEVNULL,
+                             stdout=stdout, stderr=stderr)
+        while True:
+            remaining=timeout-(time.monotonic()-start)
+            if remaining<=0:
+                p.kill()
+                p.wait()
+                raise subprocess.TimeoutExpired(command,timeout)
+            try:
+                p.wait(timeout=min(45,remaining))
+                break
+            except subprocess.TimeoutExpired:
+                lines=decode(err.read_bytes())
+                progress=re.findall(r"^\s*(Compiling|Checking|Running|Finished)\s+([A-Za-z0-9._-]+)",lines,re.M)
+                summary=" ".join(progress[-1]) if progress else "working"
+                report("PROGRESS",gate=label,seconds=round(time.monotonic()-start),
+                       messages=len(progress),latest=summary,passed_so_far=std.read_bytes().count(b" ... ok"),
+                       freeMiB=shutil.disk_usage(root).free//2**20)
+    return subprocess.CompletedProcess(command,p.returncode,std.read_bytes(),err.read_bytes())
+
+
 def execute(label, argv, cwd=None, extra=None, timeout=1500):
     env = {**environment, **(extra or {})}
     command = [str(s) for s in argv]
@@ -55,8 +82,11 @@ def execute(label, argv, cwd=None, extra=None, timeout=1500):
     require(free > 1024**3, "Insufficient disk reserve")
     report("START", gate=label, program=Path(command[0]).name, freeMiB=free // 2**20)
     start = time.monotonic()
-    result = subprocess.run(command, env=env, cwd=cwd or source, stdin=subprocess.DEVNULL,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
+    if Path(command[0]).stem.lower()=="cargo":
+        result=monitored(command,cwd or source,env,label,timeout,start)
+    else:
+        result = subprocess.run(command, env=env, cwd=cwd or source, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
     report("GATE", gate=label, seconds=round(time.monotonic()-start, 3), exit=result.returncode,
            stdout=digest(result.stdout), stderr=digest(result.stderr))
     out, err = decode(result.stdout), decode(result.stderr)
@@ -342,6 +372,80 @@ def field_workload(folder):
         del got
 
 
+
+def build_inputs():
+    # Only populate this job's target directory. The unchanged xtask restages and repins.
+    packages = ["-p", "twin-reader"]
+    if stage == "S4":
+        packages.extend(["-p", "twin-extend"])
+    command("readers","cargo","build","--locked","--offline","--jobs","2",
+            "--profile","reader","--target",WASM,*packages)
+    command("worker","cargo","build","--locked","--offline","--jobs","2","-p","twin-worker")
+    modules = target / WASM / "reader"
+    markers={"TWIN_WORKER_PIN":sha(target/"debug"/"twin-worker.exe"),
+             "TWIN_MODULE_PIN":sha(modules/"twin_reader.wasm")}
+    if stage=="S4":
+        markers["TWIN_EXTEND_PIN"]=sha(modules/"twin_extend.wasm")
+    report("INPUTS",**markers)
+    return markers
+
+
+def warm(marker,scope):
+    common=["--locked","--offline","-j","2"]
+    if scope in ["ordinary","capture"]:
+        args=["cargo","build",*common,"-p","twin-cli","-p","twin-desktop"]
+        if scope=="capture":
+            args.extend(["--features","twin-desktop/capture"])
+    elif scope=="test":
+        args=["cargo","test",*common,"--workspace","--features","twin-cli/paired-tests","--no-run"]
+    else:
+        raise ValueError("Unknown build step")
+    execute("prepare-"+scope,args,extra=marker)
+
+
+def verify_marker(components, inputs):
+    require(components["twin-worker.exe"]==inputs["TWIN_WORKER_PIN"] and
+            components["orders-reader.wasm"]==inputs["TWIN_MODULE_PIN"],"Different staged reader or worker")
+    if stage=="S4":
+        require(components["extend-reader.wasm"]==inputs["TWIN_EXTEND_PIN"],"Different extension build")
+
+
+def run_native(inputs, gate):
+    global binary
+    # These narrow tests never substitute for the independently built desktop package.
+    library=[n for n in spec["native"] if n.startswith(("windows_time::","intake::"))]
+    cli=[n for n in spec["native"] if n not in library]
+    def select(label, flags, names, markers):
+        data=execute(label,["cargo","test","--locked","--offline","-j","2",*flags,"--",
+                            "--exact","--test-threads=1",*names],extra=markers)
+        actual=re.findall(r"^test (\S+) \.\.\. ok$",data,re.M)
+        counts=re.findall(r"^test result: ok\. (\d+) passed; (\d+) failed; (\d+) ignored; (\d+) measured; (\d+) filtered out;",data,re.M)
+        require(len(counts)==1 and list(map(int,counts[0][:4]))==[len(names),0,0,0] and
+                sorted(actual)==sorted(names), "Incomplete native test set")
+        report("FOCUSED",gate=label,names=actual,filtered=int(counts[0][-1]))
+    gate("native-library",lambda:select("native-runtime",["-p","twin-runtime","--lib"],library,inputs))
+    command("native-cli","cargo","build","-p","twin-cli","--locked","--offline","-j","2",extra=inputs)
+    folder=fresh(root/"native")
+    for file in ("twin.exe","twin-worker.exe"):
+        shutil.copyfile(target/"debug"/file,folder/file)
+    modules=target/WASM/"reader"
+    shutil.copyfile(modules/"twin_reader.wasm",folder/"orders-reader.wasm")
+    if stage=="S4":
+        shutil.copyfile(modules/"twin_extend.wasm",folder/"extend-reader.wasm")
+    shutil.copytree(source/"examples",folder/"examples")
+    before=inventory(folder)
+    verify_marker(before,inputs)
+    report("FOCUS_BINDINGS",cli=before["twin.exe"],pins=inputs,role="isolated diagnostic")
+    binary=folder/"twin.exe"
+    gate("native-paired",lambda:select("native-cli-paired",
+         ["-p","twin-cli","--features","paired-tests","--test","paired"],
+         cli,{**inputs,"TWIN_PAIR":str(folder)}))
+    gate("worker-and-cases",check_worker)
+    if stage in ("S3","S4"):
+        gate("default-windows-zone",clock_replay)
+    require(inventory(folder)==before,"Staged diagnostic changed")
+
+
 def main():
     global root, control, stage, spec, source, trial, target, environment, binary
     require(os.name=="nt" and os.environ.get("GITHUB_ACTIONS")=="true" and
@@ -350,6 +454,8 @@ def main():
             os.environ.get("GITHUB_REPOSITORY")=="tanveerahamed-labs/network-twin-windows",
             "Hosted private Windows jobs only")
     stage=sys.argv[1]
+    lane=sys.argv[3]
+    require(lane in ("native","package"),"Invalid job type")
     require(stage in ("S1","S2","S3","S4") and sys.version_info >= (3,11), "Invalid stage or runtime")
     root=Path(sys.argv[2]).resolve(strict=True)
     require(root==Path("C:/ntw-"+os.environ["GITHUB_RUN_ID"]) and root.drive=="C:", "Unexpected scratch root")
@@ -364,7 +470,7 @@ def main():
         CARGO_TARGET_DIR=str(target),CARGO_TERM_COLOR="never",CARGO_BUILD_JOBS="1",
         RUST_TEST_THREADS="1",GIT_TERMINAL_PROMPT="0",CARGO_NET_RETRY="2",
         LIBRARY_PATH=r"C:\Windows\System32",RUST_BACKTRACE="0")
-    report("BEGIN",stage=stage,head=spec["head"],control=os.environ["GITHUB_SHA"])
+    report("BEGIN",stage=stage,lane=lane,head=spec["head"],control=os.environ["GITHUB_SHA"])
     prepare()
     issues=[]
     def gate(name, fn):
@@ -376,14 +482,24 @@ def main():
             return None
         report("PASS",gate=name)
         return value
-    gate("lint",lambda:xtask("lint","lint"))
+    inputs=build_inputs()
+    if lane=="native":
+        gate("focused-native",lambda:run_native(inputs,gate))
+        gate("lint",lambda:xtask("lint","lint"))
+        verify_sources("after")
+        report("SUMMARY",stage=stage,lane=lane,commit=spec["head"],failures=issues)
+        require(not issues,"Unresolved checks "+",".join(issues))
+        return
+    warm(inputs,"ordinary")
     ordinary=xtask("build","build")
     pair,parts=package(ordinary,"ordinary")
+    verify_marker(parts,inputs)
     binary=pair/"twin.exe"
     gate("worker-and-cases",check_worker)
     if stage in ("S3","S4"):
         gate("default-windows-zone",clock_replay)
     def capture():
+        warm(inputs,"capture")
         c,compiled=package(xtask("capture","capture"),"capture")
         require(c!=pair and compiled["NetworkTwin.exe"]!=parts["NetworkTwin.exe"],"Missing instrumented GUI")
         for key in parts:
@@ -391,6 +507,7 @@ def main():
                 require(compiled[key]==parts[key], "Capture changed "+key)
     gate("capture",capture)
     def run_tests():
+        warm(inputs,"test")
         data=xtask("test","test")
         check_tests(data)
         tested=package(data,"test")
@@ -405,7 +522,7 @@ def main():
         gate("F25-portable-comparison",lambda:field_workload(pair))
     require(package(ordinary,"after")== (pair,parts),"Staged package changed")
     verify_sources("after")
-    report("SUMMARY",stage=stage,commit=spec["head"],pair=pair.name,failures=issues)
+    report("SUMMARY",stage=stage,lane=lane,commit=spec["head"],pair=pair.name,failures=issues)
     require(not issues,"Unresolved checks "+",".join(issues))
 
 
