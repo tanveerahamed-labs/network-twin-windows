@@ -14,17 +14,16 @@ def main():
     q.require("SOURCE_DATE_EPOCH" not in q.environment, "Unexpected source-date override")
     epoch = int(q.command("epoch", "git", "show", "-s", "--format=%ct", "HEAD"))
     q.require(0 < epoch < 4294967175, "Invalid Git time")
-    worker = q.target/"debug"/"twin-worker.exe"
     results = {}
     for label, value in [("default1", None), ("default2", None),
                          ("fixed1", epoch), ("shifted", epoch+120), ("fixed2", epoch)]:
-        if results:
-            q.require(q.target.resolve() == q.root/"t", "Not the disposable target")
-            q.command("refresh-"+label, "cargo", "clean", "--locked", "--offline",
-                      "--target-dir", q.target, "-p", "twin-worker")
-            q.require(not worker.exists(), "The last worker was not retired")
-            time.sleep(1.2)
-        env = {} if value is None else {"SOURCE_DATE_EPOCH": str(value)}
+        # A fresh Cargo-owned output tree for every measurement, with no shared build cache.
+        directory = q.root/("build-" + str(len(results)+1))
+        q.require(directory.parent == q.root and not directory.exists(), "Fresh target required")
+        worker = directory/"debug"/"twin-worker.exe"
+        env = {"CARGO_TARGET_DIR": str(directory)}
+        if value is not None:
+            env["SOURCE_DATE_EPOCH"] = str(value)
         started = int(time.time())
         q.command("build-"+label, "cargo", "build", "--locked", "--offline", "--jobs", "2",
                   "-p", "twin-worker", extra=env)
@@ -32,7 +31,7 @@ def main():
         record = fingerprint(worker, q.root)
         q.require(record["raw_sha256"] == q.sha(worker), "Image changed during measurement")
         q.report("OBSERVATION", label=label, requested=value, started=started, ended=ended,
-                 lane=lane, **record)
+                 lane=lane, target=directory.name, **record)
         results[label] = record
     q.verify_sources("after")
     first, second, fixed, shift, repeat = results.values()

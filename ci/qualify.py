@@ -458,7 +458,7 @@ def initialize():
     require(lane in ("native","package"),"Invalid job type")
     require(stage in ("S1","S2","S3","S4") and sys.version_info >= (3,11), "Invalid stage or runtime")
     root=Path(sys.argv[2]).resolve(strict=True)
-    require(root==Path("C:/ntw-"+os.environ["GITHUB_RUN_ID"]) and root.drive=="C:", "Unexpected scratch root")
+    require(root==Path("C:/ntw-"+stage+"-verified") and root.drive=="C:", "Unexpected scratch root")
     control=Path(__file__).resolve().parents[1]
     spec=json.loads((control/"ci"/"candidates.json").read_bytes())[stage]
     source=root/"s"

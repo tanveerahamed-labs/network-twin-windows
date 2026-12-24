@@ -16,7 +16,8 @@ if ((Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json).re
     throw 'Private repository required.'
 }
 $Control = (Resolve-Path -LiteralPath $env:GITHUB_WORKSPACE).Path
-$Root = 'C:\ntw-' + $env:GITHUB_RUN_ID
+# Each hosted job has a new VM. A stable path keeps run IDs out of compiled file locations.
+$Root = if ($Stage -eq 'Preflight') { 'C:\ntw-' + $env:GITHUB_RUN_ID } else { "C:\ntw-$Stage-verified" }
 if (Test-Path -LiteralPath $Root) {throw 'A fresh workspace is required.'}
 $systemDrive = [IO.DriveInfo]::new('C')
 $free = [math]::Floor($systemDrive.AvailableFreeSpace / 1MB)
