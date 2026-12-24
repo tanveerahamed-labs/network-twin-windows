@@ -47,12 +47,20 @@ def software_copy(folder):
     return stage
 
 
-def observe(folder,mode,keyboard=False):
-    dest=q.fresh(q.trial/mode)
+def observe(folder,mode,keyboard=False,dialog=None,expected=None):
+    if dialog is None:
+        dest=q.fresh(q.trial/mode)
+    else:
+        q.require(dialog in ("save","reopen","handoff","import","out-of-scope","wrong-output","study")and not keyboard and mode=="software",
+                  "Unknown file exercise")
+        dest=q.trial/mode
+        q.require(dest.resolve(strict=True)==dest and dest.is_dir(),"Unexpected location")
     child={k:v for k,v in q.environment.items() if k not in ("RUSTC_WRAPPER","NTW_GNU_DLLTOOL")}
     child.update({k:os.environ[k] for k in ("GITHUB_REPOSITORY_ID","RUNNER_ENVIRONMENT","RUNNER_OS")})
     child.update(NTW_APP_ROOT=str(folder), NTW_QA_ROOT=str(dest), NTW_STAGE=q.stage,
                  NTW_MODE=mode, NTW_UI_JOB=os.environ["GITHUB_RUN_ID"])
+    if dialog is not None:
+        child.update(NTW_SUITE=dialog,NTW_INPUT_LABEL=expected or '')
     if keyboard:
         child["NTW_SUITE"]="keyboard"
     if mode=="software":
@@ -61,14 +69,14 @@ def observe(folder,mode,keyboard=False):
     shell=Path(os.environ["SystemRoot"])/"System32"/"WindowsPowerShell"/"v1.0"/"powershell.exe"
     r=subprocess.run([shell,"-NoLogo","-NoProfile","-NonInteractive","-MTA",
                       "-File",str(q.control/"ci"/"desktop_observe.ps1")],
-                     cwd=dest,env=child,stdin=subprocess.DEVNULL,capture_output=True,timeout=300 if keyboard else 110)
+                     cwd=dest,env=child,stdin=subprocess.DEVNULL,capture_output=True,timeout=300 if keyboard or dialog=="study" else 110)
     if r.returncode:
         q.report("FAILURE",code=r.returncode,error=q.decode(r.stderr)[:520])
     q.require(r.returncode==0,"Application inspector failed")
     rows=[json.loads(line[5:]) for line in q.decode(r.stdout).splitlines() if line.startswith("VIEW ")]
     q.require(rows, "No desktop observations")
     for item in rows:
-        q.report("SCREEN",**item)
+        q.report("STUDY" if dialog=="study" else "SCREEN",**item)
     return rows
 
 

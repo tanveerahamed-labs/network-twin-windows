@@ -64,6 +64,7 @@ public static class TestWindow {
   [StructLayout(LayoutKind.Explicit,Size=40)] struct Input {
     [FieldOffset(0)] public uint type;
     [FieldOffset(8)] public ushort key;
+    [FieldOffset(10)] public ushort scan;
     [FieldOffset(12)] public uint flags;
   }
   [DllImport("user32.dll",SetLastError=true)] static extern uint SendInput(uint n,Input[] events,int size);
@@ -74,6 +75,16 @@ public static class TestWindow {
     seq.Add(new Input{type=1,key=(ushort)key});
     seq.Add(new Input{type=1,key=(ushort)key,flags=2});
     if(mod!=0)seq.Add(new Input{type=1,key=(ushort)mod,flags=2});
+    return SendInput((uint)seq.Count,seq.ToArray(),40)==seq.Count;
+  }
+  public const string Fixture="Orders \u0641\u0631\u064a\u0642 \u0627\u0644\u062a\u0634\u063a\u064a\u0644 2001:0db8:1234:5678:0001:0002:0003:0004";
+  public static bool ReviewText(IntPtr h,int pid) {
+    if(FindApp(pid)!=h || GetForegroundWindow()!=h || IntPtr.Size!=8 || Title(h)!="Network Twin")return false;
+    var seq=new System.Collections.Generic.List<Input>();
+    foreach(char c in Fixture) {
+      seq.Add(new Input{type=1,scan=c,flags=4});
+      seq.Add(new Input{type=1,scan=c,flags=6});
+    }
     return SendInput((uint)seq.Count,seq.ToArray(),40)==seq.Count;
   }
   public static int[] EdgeColors(IntPtr h,int x,int y,int w,int height) {
@@ -151,6 +162,19 @@ try {
      active=([TestWindow]::GetForegroundWindow() -eq $window); session=$proc.SessionId
      renderer=@($proc.Modules|Where-Object { $_.ModuleName -in @('opengl32.dll','libgallium_wgl.dll') }|ForEach-Object {[ordered]@{name=$_.ModuleName;location=($_.FileName.StartsWith("$base\"));sha=(Get-ModuleSha $_.FileName)}})}
  Write-View $screen
+ if($env:NTW_SUITE -ceq 'study'){
+   if($env:NTW_MODE -cne 'software' -or !$screen.active -or $screen.winTitle -cne 'Network Twin' -or $screen.renderer.Count -ne 2){throw 'A foreground window is required'}
+   . (Join-Path $PSScriptRoot 'study_views.ps1')
+   return
+ }
+ if($env:NTW_SUITE -in @('save','reopen','handoff','import','out-of-scope','wrong-output')){
+   if ($env:NTW_MODE -cne 'software' -or !$screen.active -or $screen.winTitle -cne 'Network Twin' -or $screen.renderer.Count -ne 2){
+     throw 'File checks require a foreground application on the isolated test VM'
+   }
+   . (Join-Path $PSScriptRoot 'file_interactions.ps1')
+   Invoke-SyntheticFileExercise
+   return
+ }
  $keys=@('','{TAB}','{TAB}','^2','^3','^4','^1')
  if($stage -ne 'S1'){$keys=@('','{TAB}','{TAB}','{TAB}','{TAB}','+{TAB}')}
  $checking=$env:NTW_SUITE -eq 'keyboard'
@@ -242,8 +266,8 @@ try {
    }
    Write-View ([ordered]@{status='tree';edge=$ink;cached=$cached;pressed=$pressed;class=[TestWindow]::ClassName($window);root=$node.Current.Name;frame=[TestWindow]::Frame($window);keyboard=$realName;mode=$env:NTW_MODE;iteration=$i;sent=$keys[$i];foreground=([TestWindow]::GetForegroundWindow() -eq $window);count=$texts.Count;focus=$focus;focusable=@($texts|Where-Object {$_.tab}).Count})
    if($checking -or $i -eq 0 -or $i -ge 3) {
-    for($j=0;$j -lt [Math]::Min(160,$texts.Count);$j+=12) {
-       Write-View ([ordered]@{status='elements';mode=$env:NTW_MODE;iteration=$i;start=$j;elements=@($texts|Select-Object -Skip $j -First 12)})
+    for($j=0;$j -lt $texts.Count;$j+=12) {
+       Write-View ([ordered]@{status='elements';mode=$env:NTW_MODE;iteration=$i;start=$j;elements=@($texts[$j..([Math]::Min($j+11,$texts.Count-1))])})
     }
    }
  }

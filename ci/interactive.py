@@ -82,6 +82,29 @@ def main():
         q.report("ACCESS",stage=q.stage,count=len(tests),failed=failed)
         q.require(not failed,"Unverified interactions: "+", ".join(failed))
 
+    def study_views():
+        copy=q.root/"software"/pair.name
+        q.require(copy.is_dir() and q.sha(copy/"NetworkTwin.exe")==parts["NetworkTwin.exe"],"Missing approved application")
+        sealed=q.inventory(copy)
+        rows=ui.observe(copy,"software",dialog="study")
+        q.require(q.inventory(copy)==sealed and desktop.inspect_tree(pair)==files,"Study views changed distribution")
+        windows=[r for r in rows if r["status"]=="window"]
+        q.require(len(windows)==1 and windows[0]["active"] and windows[0]["session"]>0 and
+                  {r["name"].lower():r["sha"]for r in windows[0]["renderer"]if r["location"]}==
+                  {name:q.sha(copy/name)for name in ("opengl32.dll","libgallium_wgl.dll")},"Invalid study session")
+        visits=[r for r in rows if r["status"]=="study"]
+        scope={"S2":["Translation path","Compare policies","Restore policy","Decision strategy","Orders incident","Request timeline","Connection reuse","Joint capacity","Service delivery","Work order","Flow forecast"],"S3":["Cohort comparison","Saved questions","Inventory and intent","Port moves","Shared resources","Transitions","Decision strategy","Waves and recovery","Service history","Incident history","Guided investigation","Recipient ledger","Change review"],"S4":["Incident review","Recovery clock","Inventory cuts","Reader profiles","Operation receipts","Service evidence","Signal history","Coverage priorities","Cloud and receivers","Minimal replay","Client journeys"]}
+        plan=[(q.stage,n)for n in scope[q.stage]]
+        if q.stage=="S3":plan.append(("route","S2 Explain"))
+        q.require([(r["area"],r["requested"])for r in visits]==plan and rows[-1]["status"]=="study-finished"
+                  and rows[-1]["foreground"],"Incomplete study traversal")
+        invalid=[]
+        for v in visits:
+            if not v["confirmed"] or v["missing"] or not v["named"] or min(v["edge"][:2])<1 or v["off"] or len(v["frame"].split("/"))!=4:
+                invalid.append(v["area"]+"/"+v["requested"])
+        q.report("STUDY_RESULTS",visits=len(visits),failures=invalid)
+        q.require(not invalid,"One or more study views failed accessibility checks")
+
     def integrated():
         q.warm(inputs,"test")
         text=q.xtask("test","test")
@@ -108,6 +131,8 @@ def main():
 
     q.binary=pair/"twin.exe"
     gate("interactive",exercise)
+    if q.stage in ("S2","S3","S4"):
+        gate("study-controls",study_views)
     gate("worker-and-cases",q.check_worker)
     if q.stage in ("S3","S4"):
         gate("default-windows-zone",q.clock_replay)

@@ -1,0 +1,38 @@
+name: Private desktop file exercise
+run-name: Windows file exercise ${{ inputs.stage }}
+'on':
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: Frozen application
+        required: true
+        type: choice
+        options: [S1]
+permissions:
+  contents: read
+concurrency:
+  group: network-twin-private-windows
+  cancel-in-progress: false
+jobs:
+  files:
+    if: github.repository == 'tanveerahamed-labs/network-twin-windows' && github.event.repository.private == true && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: windows-2025
+    timeout-minutes: ${{ inputs.stage == 'S1' && 18 || inputs.stage == 'S2' && 30 || inputs.stage == 'S3' && 42 || 48 }}
+    steps:
+      - name: Read the reviewed control and frozen Git objects
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: false
+          submodules: false
+          lfs: false
+          show-progress: false
+      - name: Save and reopen evidence across independent desktop processes
+        shell: pwsh
+        env:
+          QUALIFY_STAGE: ${{ inputs.stage }}
+        run: |
+          . ./ci/host.ps1 -Stage $env:QUALIFY_STAGE
+          python -I -B -X utf8 ./ci/file_tests.py $env:QUALIFY_STAGE $Root interactive
+          if ($LASTEXITCODE -ne 0) { throw 'A file exercise or independent readback remains open' }

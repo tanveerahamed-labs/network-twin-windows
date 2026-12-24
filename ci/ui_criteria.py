@@ -56,12 +56,28 @@ def assess(rows, stage, image):
         return s["keyboard"]
     first=series[0]
     verify("initial-names",check_names(first))
+    def focused_and_visible(s):
+        if not focus(s):
+            return False
+        if focus(s)=="Network Twin":
+            return len(s["focus"])==0
+        if len(s["focus"])!=1:
+            return False
+        widget=s["focus"][0]
+        if len(widget["rect"])!=4:
+            return False
+        x,y,w,h=widget["rect"]
+        width,height=windows[0]["screen"]
+        return (widget in s["elements"] and widget["name"]==" ".join(focus(s).split())
+                and widget["focus"] and widget["active"] and not widget["off"]
+                and x>=0 and y>=0 and w>0 and h>0 and x+w<=width and y+h<=height)
+    verify("focus-in-visible-window",all(focused_and_visible(s)for s in series))
     verify("forward-focus",focus(series[1]) and focus(series[2]) and focus(series[1])!=focus(series[2]))
     verify("reverse-focus",focus(series[3]) and focus(series[3])==focus(series[1]))
     verify("visible-keyboard-ring",all(len(s["edge"])==3 and min(s["edge"][:2])>=22 for s in series[1:4]))
     verify("finder",role(at("{F6}"),"Find a control","Edit") and focus(at("{F6}"))=="Find a control")
     verify("escape-restores-focus",focus(series[5])==focus(series[3]) and "Find a control" not in names(series[5]))
-    target={"S1":"Source ledger","S2":"Request timeline","S3":"S1 Evidence","S4":"S3 Compare"}[stage]
+    target={"S1":"Source ledger","S2":"Request timeline","S3":"S1   Evidence","S4":"S3   Compare"}[stage]
     confirm=at("{ENTER}")
     verify("finder-moves-focus",focus(confirm)==target and "Find a control" not in names(confirm))
     if stage=="S1":
@@ -71,6 +87,8 @@ def assess(rows, stage, image):
         verify("timeline",role(at("activate2"),"Request timeline","Text"))
     if stage=="S4":
         verify("study-switch",len({at("^I")["frame"],at("^P")["frame"],at("^3")["frame"]})==3)
+        for key,title in (("^I","Incident review"),("^3","Inventory cuts"),("^P","Operation receipts"),("^1","Client journeys")):
+            verify("opened-"+title.lower().replace(" ","-"),role(at(key),title,"Text"))
         verify("findings-search",focus(at("^F"))=="Find text, ID or pointer")
         verify("return-to-compare",any("S3 / COMPARE"in n for n in names(at("activate3"))))
     if stage!="S1":
@@ -122,6 +140,6 @@ def assess(rows, stage, image):
     verify("map-next-previous",all("Member "+text in names(track[i]) for i,text in [(4,"A · A1"),(5,"B · B1"),(6,"A · A1")]))
     verify("named-member-target",focus(track[9])=="Member B / B1 / WB" and "Member A · A1"in names(track[9]))
     verify("member-keyboard-action","Member B · B1" in names(track[10]) and "Active mappings · WB" in names(track[10]))
-    verify("linked-source-record",names(track[11]).count("l1-2")==2 and any(n.startswith("Bytes [")for n in names(track[11])))
+    verify("linked-source-record",names(track[11]).count("l1-2")==2 and "Bytes [75, 102)" in names(track[11]))
     verify("map-return-to-selection","Member B · B1" in names(track[12]) and "2 configured members" in names(track[12]))
     return verdicts
