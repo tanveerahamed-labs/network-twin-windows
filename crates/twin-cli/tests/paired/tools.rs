@@ -211,6 +211,7 @@ fn revision_publication_requires_a_current_parent_and_keeps_prior_outputs_intact
     assert_eq!(first, tool(&dir, &["open", "book", "--version", "1"]));
 }
 
+#[cfg(windows)]
 #[test]
 fn clock_conversions_use_two_windows_rule_sets_on_the_same_pinned_bytes() {
     let dir = root();
@@ -608,4 +609,69 @@ fn first_publication_exposes_only_a_complete_history() {
     assert_eq!(doc, tool(&d, &["open", "new"]));
     assert!(!d.join("new/extra.json").exists());
     assert_eq!(fs::read_dir(&d).unwrap().count(), 1);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn portable_utc_reopens_pinned_fold_without_windows_rules() {
+    let dir = root();
+    let a = tool(
+        &dir,
+        &[
+            "run",
+            "validity",
+            "--case",
+            "fold-offset",
+            "--save",
+            "window",
+        ],
+    );
+    let b = tool(&dir, &["open", "window", "--zone", "UTC"]);
+    assert_eq!(a["zone_source"], "portable_default_utc");
+    assert_eq!(b["zone_source"], "portable_explicit_utc");
+    for field in [
+        "stored",
+        "input_sha256",
+        "result_sha256",
+        "output",
+        "projection",
+    ] {
+        assert!(!a[field].is_null());
+        assert_eq!(a[field], b[field]);
+    }
+    let view = &a["projection"];
+    assert_eq!(view["zone_id"], "UTC");
+    assert_eq!(view["from"]["local"], "2026-11-01T05:15:00.000Z");
+    assert_eq!(view["until"]["local"], "2026-11-01T06:15:00.000Z");
+    assert_eq!(
+        view["until"]["unix_ms"].as_i64().unwrap() - view["from"]["unix_ms"].as_i64().unwrap(),
+        3_600_000
+    );
+    for key in ["from", "until"] {
+        assert_eq!(view[key]["offset_minutes"], 0);
+        assert_eq!(view[key]["unix_ms"], result(&a)[key]["unix_ms"]);
+    }
+    let rows = result(&a)["decisions"].as_array().unwrap();
+    assert_eq!(rows.len(), 4);
+    for (i, valid) in [false, true, true, false].into_iter().enumerate() {
+        assert_eq!(rows[i]["valid"], valid);
+        assert_eq!(view["at"][i]["unix_ms"], rows[i]["at"]["unix_ms"]);
+        assert_eq!(view["at"][i]["offset_minutes"], 0);
+    }
+    refused_for(
+        &dir,
+        &[
+            "run",
+            "validity",
+            "--case",
+            "fold-offset",
+            "--zone",
+            "Eastern Standard Time",
+            "--save",
+            "blocked",
+        ],
+        "UTC only",
+    );
+    assert!(!dir.join("blocked").exists());
+    assert_eq!(a, tool(&dir, &["open", "window"]));
 }

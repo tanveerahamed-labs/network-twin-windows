@@ -2137,6 +2137,25 @@ impl Drop for App {
 }
 
 fn main() -> eframe::Result {
+    #[cfg(not(windows))]
+    if !cfg!(target_os = "linux") || verified::profile().as_os_str().is_empty() {
+        eprintln!("Diagnostic desktop requires Linux and a private TWIN_PROFILE directory");
+        std::process::exit(1);
+    }
+    #[cfg(all(not(windows), feature = "capture"))]
+    if [
+        "S1_CAPTURE_CASE",
+        "S2_VIEW",
+        "S3_VIEW",
+        "S3_TOOL_VIEW",
+        "S4_VIEW",
+    ]
+    .iter()
+    .any(|key| std::env::var_os(key).is_some())
+    {
+        eprintln!("Native capture requires Windows");
+        std::process::exit(1);
+    }
     let viewport = ViewportBuilder::default()
         .with_inner_size([1290., 822.])
         .with_min_inner_size([1030., 690.]);

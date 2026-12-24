@@ -507,7 +507,7 @@ mod tests {
     {
         let source = freeze(&document()?, Direction::Forward)?;
         let expected = source.replay("B7", 3, Reader::V5)?;
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::input::private_temp().join(format!(
             "lineage-{}-{}",
             std::process::id(),
             SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()

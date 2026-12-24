@@ -11,7 +11,7 @@ fn app() -> PathBuf {
         .join(format!("twin{}", std::env::consts::EXE_SUFFIX))
 }
 fn area(tag: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
+    let path = twin_runtime::input::private_temp().join(format!(
         "extend-{tag}-{}-{}",
         std::process::id(),
         SystemTime::now()

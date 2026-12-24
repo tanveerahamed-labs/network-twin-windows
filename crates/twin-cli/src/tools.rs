@@ -140,7 +140,7 @@ struct ViewOptions {
     emit: Option<PathBuf>,
     #[arg(long)]
     emit_workbook: Option<PathBuf>,
-    /// Installed Windows zone name for the time-window display. Defaults to the system zone.
+    /// Windows uses installed rules or the system zone. Linux supports only UTC (also the default).
     #[arg(long)]
     zone: Option<String>,
     /// Explicitly include the whole current inventory on each restore.

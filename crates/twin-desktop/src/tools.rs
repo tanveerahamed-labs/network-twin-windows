@@ -47,7 +47,7 @@ struct Opened {
 impl Opened {
     fn new(session: Session, name: String, zone: Option<&str>) -> Result<Self> {
         let display = match &session.output().analysis {
-            Analysis::Validity(r) => Some(windows_time::project(r, zone)?),
+            Analysis::Validity(r) => Some(tools::display_time(r, zone)?),
             _ => None,
         };
         Ok(Self {
@@ -204,7 +204,8 @@ impl Panel {
     fn example(&mut self, ctx: &Context, study: Study, name: &'static str) {
         self.run(ctx, false, move |stop| {
             let doc = Session::example(study, name, stop)?;
-            let zone = (study == Study::Validity).then_some("Eastern Standard Time");
+            let zone =
+                (cfg!(windows) && study == Study::Validity).then_some("Eastern Standard Time");
             Ok(Finished::study(Opened::new(doc, pretty(name), zone)?))
         });
     }

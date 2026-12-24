@@ -151,7 +151,12 @@ pub(super) fn show(ui: &mut Ui, r: &Report, p: &Projection) {
             text(
                 ui,
                 format!(
-                    "UTC determines validity. Windows display zone  ·  {}",
+                    "UTC determines validity. {}  ·  {}",
+                    if cfg!(target_os = "linux") {
+                        "Portable UTC"
+                    } else {
+                        "Windows display zone"
+                    },
                     p.zone_id
                 ),
             );

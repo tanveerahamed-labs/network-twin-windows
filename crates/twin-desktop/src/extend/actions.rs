@@ -363,7 +363,8 @@ fn installed_file_refusals_keep_the_review_and_show_only_safe_guidance() {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let dir = std::env::temp_dir().join(format!("s4-refused-{}-{nonce}", std::process::id()));
+    let dir = twin_runtime::input::private_temp()
+        .join(format!("s4-refused-{}-{nonce}", std::process::id()));
     #[cfg(windows)]
     assert!(dir.starts_with(r"C:\"));
     fs::create_dir(&dir).unwrap();

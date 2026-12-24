@@ -13,9 +13,25 @@ use std::{
 };
 use twin_core::{reason::Mode, *};
 static SERIAL: AtomicU64 = AtomicU64::new(1);
+#[cfg(windows)]
 const WORK: &str = r"C:\NetworkTwin\Private\S4\G1\attempts";
+fn attempt_directory() -> Result<Dir> {
+    #[cfg(windows)]
+    {
+        Dir::open(std::path::Path::new(WORK))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let path = std::env::var_os("TWIN_ATTEMPTS")
+            .ok_or_else(|| anyhow::anyhow!("TWIN_ATTEMPTS is required"))?;
+        Dir::open(&input::private_directory(std::path::Path::new(&path))?)
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    anyhow::bail!("private attempts unsupported on this platform")
+}
+
 pub(crate) fn next(kind: &str) -> Result<PathBuf> {
-    let dir = Dir::open(std::path::Path::new(WORK))?;
+    let dir = attempt_directory()?;
     let time = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
     let counter = SERIAL.fetch_add(1, Ordering::Relaxed);
     Ok(dir.path.join(format!(
@@ -71,15 +87,51 @@ fn publish(dir: &Dir, object: &str, data: &[u8]) -> Result<()> {
         verify_public(file, data)
     })
 }
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn publish(dir: &Dir, object: &str, data: &[u8]) -> Result<()> {
-    let mut out = OpenOptions::new()
+    use rustix::fs::{RenameFlags, renameat_with};
+    use std::{fs, io::Seek, os::unix::fs::OpenOptionsExt};
+
+    // Publish one fully verified inode without overwriting another winner.
+    let parent = File::open(&dir.path)?;
+    let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+    let id = SERIAL.fetch_add(1, Ordering::Relaxed);
+    let part = dir
+        .path
+        .join(format!(".intake-{}-{nonce}-{id}.part", std::process::id()));
+    let mut file = OpenOptions::new()
         .create_new(true)
+        .read(true)
         .write(true)
-        .open(dir.path.join(object))?;
-    out.write_all(data)?;
-    out.sync_all()?;
+        .mode(0o600)
+        .open(&part)?;
+    let mut prepare = || -> Result<()> {
+        file.write_all(data)?;
+        file.sync_all()?;
+        file.rewind()?;
+        ensure!(
+            input::read_pinned(&file, data.len())? == data,
+            "incomplete public archive"
+        );
+        Ok(())
+    };
+    let result = prepare().and_then(|()| {
+        match renameat_with(&parent, &part, &parent, object, RenameFlags::NOREPLACE) {
+            Ok(()) => Ok(true),
+            Err(rustix::io::Errno::EXIST) => Ok(false),
+            Err(e) => Err(e.into()),
+        }
+    });
+    if !matches!(result, Ok(true)) {
+        fs::remove_file(&part)?;
+    }
+    result?;
+    parent.sync_all()?;
     Ok(())
+}
+#[cfg(not(any(windows, target_os = "linux")))]
+fn publish(_: &Dir, _: &str, _: &[u8]) -> Result<()> {
+    anyhow::bail!("private publication unsupported on this platform")
 }
 /// Only the card-matched branch in begin can archive a role. Always reopen
 /// and check the final object, including a concurrent publisher's winner.

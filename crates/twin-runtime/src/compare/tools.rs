@@ -108,7 +108,7 @@ impl Session {
     }
     pub fn view(&self, zone: Option<&str>) -> Result<View<'_>> {
         let projection = match &self.output.analysis {
-            Analysis::Validity(r) => Some(windows_time::project(r, zone)?),
+            Analysis::Validity(r) => Some(display_time(r, zone)?),
             _ => {
                 ensure!(zone.is_none(), "only time windows use a Windows zone");
                 None
@@ -121,7 +121,13 @@ impl Session {
             output: &self.output,
             stored: self.stored.as_ref().map(|s| &s.position),
             zone_source: projection.as_ref().map(|_| {
-                if zone.is_some() {
+                if cfg!(target_os = "linux") {
+                    if zone.is_some() {
+                        "portable_explicit_utc"
+                    } else {
+                        "portable_default_utc"
+                    }
+                } else if zone.is_some() {
                     "named_windows_rules"
                 } else {
                     "current_windows_system"
@@ -314,4 +320,34 @@ pub fn compare_coverage(left: &Review, right: &Review) -> Result<change::coverag
     left.document.access.authorize(left.now, false)?;
     right.document.access.authorize(right.now, false)?;
     change::coverage::compare(a, b)
+}
+
+/// Transient display only. The saved report already contains canonical UTC.
+pub fn display_time(
+    report: &twin_compare::civil::Report,
+    zone: Option<&str>,
+) -> Result<windows_time::Projection> {
+    #[cfg(not(target_os = "linux"))]
+    {
+        windows_time::project(report, zone)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use windows_time::{LocalInstant, Projection};
+        ensure!(
+            matches!(zone, None | Some("UTC")),
+            "portable view supports UTC only; Windows zones require Windows"
+        );
+        let instant = |i: &twin_compare::civil::Instant| LocalInstant {
+            unix_ms: i.unix_ms,
+            local: i.utc.clone(),
+            offset_minutes: 0,
+        };
+        Ok(Projection {
+            zone_id: "UTC".into(),
+            from: instant(&report.from),
+            until: instant(&report.until),
+            at: report.decisions.iter().map(|d| instant(&d.at)).collect(),
+        })
+    }
 }

@@ -261,3 +261,40 @@ fn a_save_from_other_rules_gets_reopening_guidance_only_after_integrity_checks()
     );
     assert!(!message.contains("other"));
 }
+
+#[test]
+fn request_frame_boundaries_round_trip() {
+    let modes = [
+        Mode::Inspect,
+        Mode::Minimize,
+        Mode::Withdraw,
+        Mode::Attach,
+        Mode::Record,
+        Mode::WithdrawRealm,
+    ];
+    let mut disagreements = Vec::new();
+    for n in [0, 1, 4096, 1_048_575, 1_048_576, 1_048_577] {
+        let raw = vec![79; n];
+        for mode in modes {
+            for size in [0, 1, 32767, 32768, 32769] {
+                let payload = vec![43; size];
+                let expected = (1..=1_048_576).contains(&n)
+                    && (size == 0 || (mode == Mode::Attach && size <= 32768));
+                let frame = request(&raw, mode, &payload);
+                if frame.is_ok() != expected {
+                    disagreements.push((n, mode, size, expected, frame.is_ok()));
+                }
+                if let Ok(packet) = frame {
+                    assert!(packet.len() <= MAX_PACKET);
+                    let header = packet.strip_prefix(MAGIC).unwrap();
+                    assert_eq!(header[0], mode as u8);
+                    let len = u32::from_be_bytes(header[1..5].try_into().unwrap()) as usize;
+                    let (body, attachment) = header[5..].split_at(len);
+                    assert_eq!(body, raw);
+                    assert_eq!(attachment, payload);
+                }
+            }
+        }
+    }
+    assert!(disagreements.is_empty(), "{disagreements:?}");
+}

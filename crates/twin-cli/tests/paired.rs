@@ -20,7 +20,7 @@ mod preservation;
 mod tools;
 static NUMBER: AtomicU64 = AtomicU64::new(0);
 fn root() -> PathBuf {
-    let t = std::env::temp_dir();
+    let t = twin_runtime::input::private_temp();
     assert!(t.is_absolute());
     #[cfg(windows)]
     assert!(t.to_string_lossy().to_ascii_lowercase().starts_with("c:\\"));
@@ -425,7 +425,7 @@ fn interrupted_transaction_is_recovered_before_read() {
     const MARKER: &str = "TWIN_TEST_INTERRUPTED_CHILD";
     if std::env::var_os(MARKER).is_some() {
         let dir = std::env::current_dir().unwrap();
-        if !dir.starts_with(std::env::temp_dir())
+        if !dir.starts_with(twin_runtime::input::private_temp())
             || !dir
                 .file_name()
                 .unwrap()
@@ -1187,4 +1187,86 @@ fn lost_acknowledgement_after_commit_has_a_single_effect() {
             .len(),
         2
     );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn private_attempts_require_a_real_isolated_directory() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let work = root();
+    let secret = work.join("private-marker");
+    let refuse = |path: Option<&Path>, reason: &str| {
+        let mut command = twin(&work);
+        command.args(["demo", "--case", "1", "--json"]);
+        if let Some(path) = path {
+            command.env("TWIN_ATTEMPTS", path);
+        } else {
+            command.env_remove("TWIN_ATTEMPTS");
+        }
+        let output = capture(&mut command, false);
+        let error = String::from_utf8(output.stderr).unwrap();
+        assert!(error.contains(reason), "{error}");
+        assert!(!error.contains("private-marker"));
+        assert!(output.stdout.is_empty());
+    };
+    refuse(None, "TWIN_ATTEMPTS");
+    for path in ["", "/", "private-marker", "/tmp/../private-marker"] {
+        refuse(Some(Path::new(path)), "absolute");
+    }
+    refuse(Some(&secret), "missing");
+    fs::write(&secret, b"private-marker").unwrap();
+    refuse(Some(&secret), "real directories");
+    let alias = work.join("alias");
+    symlink(&work, &alias).unwrap();
+    refuse(Some(&alias), "real directories");
+    let shared = work.join("shared");
+    fs::create_dir(&shared).unwrap();
+    let nested = shared.join("child");
+    fs::create_dir(&nested).unwrap();
+    fs::set_permissions(&shared, fs::Permissions::from_mode(0o777)).unwrap();
+    refuse(Some(&shared), "0700");
+    refuse(Some(&nested), "unsafe");
+    fs::set_permissions(&shared, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(fs::read_dir(&nested).unwrap().count(), 0);
+    assert_eq!(fs::read(&secret).unwrap(), b"private-marker");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn concurrent_previews_use_fresh_private_receipts() {
+    use std::os::unix::fs::PermissionsExt;
+    let work = root();
+    let attempts = work.join("attempts");
+    fs::create_dir(&attempts).unwrap();
+    fs::set_permissions(&attempts, fs::Permissions::from_mode(0o700)).unwrap();
+    let preview = || {
+        capture(
+            twin(&work)
+                .env("TWIN_ATTEMPTS", &attempts)
+                .arg("preview")
+                .arg(pair().join("examples/orders"))
+                .arg("--json"),
+            true,
+        )
+        .stdout
+    };
+    let outputs = std::thread::scope(|scope| {
+        let first = scope.spawn(preview);
+        let second = preview();
+        [first.join().unwrap(), second, preview()]
+    });
+    assert!(!outputs[0].is_empty());
+    assert_eq!(outputs[0], outputs[1]);
+    assert_eq!(outputs[1], outputs[2]);
+    let receipts: Vec<_> = fs::read_dir(attempts)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "jsonl"))
+        .collect();
+    assert_eq!(receipts.len(), 3);
+    for file in receipts {
+        let rows = fs::read_to_string(file).unwrap();
+        let last: Value = serde_json::from_str(rows.lines().last().unwrap()).unwrap();
+        assert_eq!(last["terminal"], true);
+    }
 }

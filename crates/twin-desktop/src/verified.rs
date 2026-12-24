@@ -44,12 +44,24 @@ pub(super) fn base_dir() -> PathBuf {
         .and_then(|p| p.parent().map(Path::to_owned))
         .unwrap_or_default()
 }
+#[cfg(windows)]
 pub(super) fn profile() -> PathBuf {
     #[cfg(feature = "capture")]
     if std::env::var_os("S1_CAPTURE_CASE").is_some() {
         return std::env::current_dir().expect("QA working folder");
     }
     PathBuf::from(r"C:\NetworkTwin\Private\S2\training-ledger")
+}
+#[cfg(not(windows))]
+pub(super) fn profile() -> PathBuf {
+    // No implicit account or ledger creation in the diagnostic desktop.
+    #[cfg(target_os = "linux")]
+    if let Some(path) = std::env::var_os("TWIN_PROFILE")
+        && let Ok(profile) = twin_runtime::input::private_directory(std::path::Path::new(&path))
+    {
+        return profile;
+    }
+    PathBuf::new()
 }
 impl Viewer {
     pub(super) fn new(limited_only: bool) -> Self {
