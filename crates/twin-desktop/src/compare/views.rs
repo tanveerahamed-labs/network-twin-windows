@@ -1902,7 +1902,7 @@ pub(super) fn secondary(ui: &mut Ui, v: &EventResult) {
                     detail(ui,"Sockets",r.sockets.to_string());detail(ui,"Observations",r.observations.to_string());
                     for (title,sheet) in [("Sockets",&book.sockets),("Observations",&book.observations)]{
                         egui::CollapsingHeader::new(title).default_open(true).show(ui,|ui|{
-                            ScrollArea::horizontal().id_salt(("sheet",title)).show(ui,|ui|{
+                            crate::accessibility::region(ScrollArea::horizontal().id_salt(("sheet",title)).show(ui,|ui|{
                                 Grid::new(("table",title)).striped(true).spacing([14.,6.]).show(ui,|ui|{
                                     for h in &sheet.columns{ui.label(caption(h));}ui.end_row();
                                     for row in &sheet.rows{
@@ -1910,7 +1910,7 @@ pub(super) fn secondary(ui: &mut Ui, v: &EventResult) {
                                         ui.end_row();
                                     }
                                 });
-                            });
+                            }),ui,"Inventory cells");
                         });
                     }
                 }
