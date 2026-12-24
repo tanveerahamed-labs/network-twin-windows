@@ -629,11 +629,12 @@ mod tests {
     }
     #[test]
     fn observing_expiry_also_advances_the_clock() {
-        let dir = std::env::temp_dir().join(format!(
+        let dir = crate::input::private_temp().join(format!(
             "t1-clock-expiry-{}-{}",
             std::process::id(),
             now().unwrap()
         ));
+        #[cfg(windows)]
         assert!(
             dir.to_string_lossy()
                 .to_ascii_lowercase()
@@ -677,11 +678,12 @@ mod tests {
     }
     #[test]
     fn rollback_and_notice_survive_reopening_the_profile() {
-        let p = std::env::temp_dir().join(format!(
+        let p = crate::input::private_temp().join(format!(
             "t1-clock-{}-{}",
             std::process::id(),
             now().unwrap()
         ));
+        #[cfg(windows)]
         assert!(p.to_string_lossy().to_ascii_lowercase().starts_with(r"c:\"));
         std::fs::create_dir(&p).unwrap();
         let file = p.join("training-clock.sqlite3");
@@ -702,11 +704,12 @@ mod source_holds {
             .into_iter()
             .enumerate()
         {
-            let path = std::env::temp_dir().join(format!(
+            let path = crate::input::private_temp().join(format!(
                 "compare-{i}-{}-{}",
                 std::process::id(),
                 now().unwrap()
             ));
+            #[cfg(windows)]
             assert!(path.to_string_lossy().to_lowercase().starts_with(r"c:\"));
             std::fs::create_dir(&path).unwrap();
             let db = path.join("training-clock.sqlite3");
@@ -730,11 +733,12 @@ mod source_holds {
     }
     #[test]
     fn dispute_survives_a_change_in_representation_but_grants_are_scoped() {
-        let dir = std::env::temp_dir().join(format!(
+        let dir = crate::input::private_temp().join(format!(
             "t1-holds-{}-{}",
             std::process::id(),
             now().unwrap()
         ));
+        #[cfg(windows)]
         assert!(
             dir.to_string_lossy()
                 .to_ascii_lowercase()
