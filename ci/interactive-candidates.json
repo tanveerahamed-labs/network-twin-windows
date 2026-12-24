@@ -1,63 +1,82 @@
 {
   "S1": {
     "base": "49d8a90af8f4654b74fd11426a3ea13f832ff38f",
-    "count": 106,
+    "count": 111,
     "files": 495,
-    "head": "600fef2e78e6775437c9e02be01651f68e3e8293",
+    "head": "955f84118816ea8ddc268b62490b241b0119bad2",
     "lock_sha256": "88271b58988eca0604fa623b3bc40dac13ecab7114f337d927014f32948fdfd8",
-    "roster_sha256": "788b0379b63c749d3752dabde5294076134b53349b4ef774596d2258721705c7",
-    "source_sha256": "15755ca5de1a492aaedd9334a9e6ff9226e3cc7068405f1f0936f77cb17517e6",
+    "roster_sha256": "aeace6dbfa74938a8a800f44c33620c23a06a32775d888c39f0e7822a73dbc5d",
+    "source_sha256": "9ff022f9229d6540246f2da16aad8d5524b3938628f8ffda8180ef52023c520f",
     "tests": [
       "accessibility::tests::application_fields_keep_names_when_values_change",
       "accessibility::tests::command_focus_cannot_activate_or_transfer_to_a_replacement",
       "accessibility::tests::filtered_navigation_wraps_without_reusing_stale_positions",
+      "accessibility::tests::finder_does_not_leak_shortcuts_to_the_underlying_screen",
+      "accessibility::tests::focused_scroll_bar_reaches_both_ends_and_remains_named",
+      "accessibility::tests::mixed_script_keyboard_edits_preserve_the_full_logical_value",
+      "accessibility::tests::shortcut_uses_modifiers_on_the_event_and_consumes_it_once",
+      "accessibility::tests::table_focus_follows_the_same_identity_after_filtering",
       "accessibility::tests::virtual_rows_recover_endpoints_without_drawing_a_million_widgets"
     ],
-    "tree": "f443164c4b22b0ffcdb7c7041cf108d77aedb401",
+    "tree": "beeeaf319c01f5c181673d060b1737655d206c8a",
     "ui_files": [
       "crates/twin-desktop/src/accessibility.rs",
       "crates/twin-desktop/src/main.rs",
-      "crates/twin-desktop/src/paint.rs"
+      "crates/twin-desktop/src/paint.rs",
+      "crates/twin-desktop/src/plain.rs",
+      "crates/twin-desktop/src/verified.rs"
     ]
   },
   "S2": {
     "base": "97b62c34afa97f81652d6f8c65de73560ddb4f06",
-    "count": 438,
+    "count": 443,
     "files": 563,
-    "head": "736cda2b03bd6cb03d9c0b3e0366ecf128f8a239",
+    "head": "8e508f1c3ca688673b280bdf667be8037e3d82cb",
     "lock_sha256": "636f956bbd96164e14dba1e1cb22d97b6571951092fefba2dcf1c9b0b2c9978a",
-    "roster_sha256": "f320d009fdc4d0923833be04f6928ba8242e3b8b272c0552f865012df20be382",
-    "source_sha256": "4babd147f67aa14c3de57342fa6becdc655187d5e6bcab5013a9c71844ee4846",
+    "roster_sha256": "627927e8368da63ac4b3a79017d0b944a6709604e1cbf2721d8a8dfa04891910",
+    "source_sha256": "79ab96122ba9c0a144137bd8d0aca81691292e2408ebc0319216e26e0ea94d4e",
     "tests": [
       "accessibility::tests::application_fields_keep_names_when_values_change",
       "accessibility::tests::command_focus_cannot_activate_or_transfer_to_a_replacement",
       "accessibility::tests::filtered_navigation_wraps_without_reusing_stale_positions",
+      "accessibility::tests::finder_does_not_leak_shortcuts_to_the_underlying_screen",
+      "accessibility::tests::focused_scroll_bar_reaches_both_ends_and_remains_named",
+      "accessibility::tests::mixed_script_keyboard_edits_preserve_the_full_logical_value",
+      "accessibility::tests::shortcut_uses_modifiers_on_the_event_and_consumes_it_once",
+      "accessibility::tests::table_focus_follows_the_same_identity_after_filtering",
       "accessibility::tests::virtual_rows_recover_endpoints_without_drawing_a_million_widgets"
     ],
-    "tree": "20b8e7038f3f497469dbdf6a20e31c9676c3d9dc",
+    "tree": "bc60d9bc304db89d5996698d31f7ce31c3370921",
     "ui_files": [
       "crates/twin-desktop/src/accessibility.rs",
       "crates/twin-desktop/src/explain.rs",
       "crates/twin-desktop/src/explain/details.rs",
       "crates/twin-desktop/src/main.rs",
-      "crates/twin-desktop/src/paint.rs"
+      "crates/twin-desktop/src/paint.rs",
+      "crates/twin-desktop/src/plain.rs",
+      "crates/twin-desktop/src/verified.rs"
     ]
   },
   "S3": {
     "base": "1cedaf0eccce02ba5514a70cd122c5c48605da54",
-    "count": 979,
+    "count": 984,
     "files": 711,
-    "head": "517dca3e5032da7adc6b3ebe4c12d6d314b76199",
+    "head": "5610141e8c9701723ba32bfe92ac2dae84787d7d",
     "lock_sha256": "ea377af8cded6ff8d90fc22bfbc156b8710c9044e510a47b33dc9ff733444ea4",
-    "roster_sha256": "e76616dd95e7b573b797016d3876e9af2bdc33394a77a925c2dabbb97332d2fa",
-    "source_sha256": "2d0ab9bdd5c0917e308eda7d9bca100477c426bad6d8b1ab7f872fb6d7b931fc",
+    "roster_sha256": "0c09b107520a1f604c52a1e25d1224bf112ffd248fca15986687bc013201194f",
+    "source_sha256": "d31401fbcea070c6d43c6709c76ef322bcb8f4ae3b3620a864fd90ae6d9553d1",
     "tests": [
       "accessibility::tests::application_fields_keep_names_when_values_change",
       "accessibility::tests::command_focus_cannot_activate_or_transfer_to_a_replacement",
       "accessibility::tests::filtered_navigation_wraps_without_reusing_stale_positions",
+      "accessibility::tests::finder_does_not_leak_shortcuts_to_the_underlying_screen",
+      "accessibility::tests::focused_scroll_bar_reaches_both_ends_and_remains_named",
+      "accessibility::tests::mixed_script_keyboard_edits_preserve_the_full_logical_value",
+      "accessibility::tests::shortcut_uses_modifiers_on_the_event_and_consumes_it_once",
+      "accessibility::tests::table_focus_follows_the_same_identity_after_filtering",
       "accessibility::tests::virtual_rows_recover_endpoints_without_drawing_a_million_widgets"
     ],
-    "tree": "5d167970b305680b74386e4738c9152bc3f87157",
+    "tree": "05f68b676bfe2968b6e4738b3d46d6256887e14a",
     "ui_files": [
       "crates/twin-desktop/src/accessibility.rs",
       "crates/twin-desktop/src/compare.rs",
@@ -66,25 +85,33 @@
       "crates/twin-desktop/src/main.rs",
       "crates/twin-desktop/src/menus.rs",
       "crates/twin-desktop/src/paint.rs",
+      "crates/twin-desktop/src/plain.rs",
+      "crates/twin-desktop/src/tools.rs",
       "crates/twin-desktop/src/tools/actions.rs",
-      "crates/twin-desktop/src/tools/diagrams/slots.rs"
+      "crates/twin-desktop/src/tools/diagrams/slots.rs",
+      "crates/twin-desktop/src/verified.rs"
     ]
   },
   "S4": {
     "base": "47685f35b5203809b8d05d4855766395ff133102",
-    "count": 1345,
+    "count": 1350,
     "files": 781,
-    "head": "066f5a6cb4ebfdf17f05372c4356f321cc795646",
+    "head": "6ddd6303524abe290c5a42f525820958e2dc6eab",
     "lock_sha256": "a6fc25be511e348e9766bba51a2f2412e4589685f66e5b8ba41aa793b2c12085",
-    "roster_sha256": "910bba8222c2cb556f64a233e8e401760909a6dcdba3b53da7efa7da727c668d",
-    "source_sha256": "57ef9f23707305d31be3c4f8b968692cd7c1af712700520d8aed476878969fc0",
+    "roster_sha256": "867ae9726be7ddaee0b24c4d407ce58c8792e673541bd2f0065387b06b01f26b",
+    "source_sha256": "b85295bbf15fccad81ed05232f4338fd98caca39ed4e6fda4cabfa5629925343",
     "tests": [
       "accessibility::tests::application_fields_keep_names_when_values_change",
       "accessibility::tests::command_focus_cannot_activate_or_transfer_to_a_replacement",
       "accessibility::tests::filtered_navigation_wraps_without_reusing_stale_positions",
+      "accessibility::tests::finder_does_not_leak_shortcuts_to_the_underlying_screen",
+      "accessibility::tests::focused_scroll_bar_reaches_both_ends_and_remains_named",
+      "accessibility::tests::mixed_script_keyboard_edits_preserve_the_full_logical_value",
+      "accessibility::tests::shortcut_uses_modifiers_on_the_event_and_consumes_it_once",
+      "accessibility::tests::table_focus_follows_the_same_identity_after_filtering",
       "accessibility::tests::virtual_rows_recover_endpoints_without_drawing_a_million_widgets"
     ],
-    "tree": "df16f3b25c0c7a25db7cdd6812de5cb6dc5c9e3a",
+    "tree": "bdc6f8dd8aff97a8862f39e0eeccf4457ffd9946",
     "ui_files": [
       "crates/twin-desktop/src/accessibility.rs",
       "crates/twin-desktop/src/compare.rs",
@@ -97,8 +124,11 @@
       "crates/twin-desktop/src/main.rs",
       "crates/twin-desktop/src/menus.rs",
       "crates/twin-desktop/src/paint.rs",
+      "crates/twin-desktop/src/plain.rs",
+      "crates/twin-desktop/src/tools.rs",
       "crates/twin-desktop/src/tools/actions.rs",
-      "crates/twin-desktop/src/tools/diagrams/slots.rs"
+      "crates/twin-desktop/src/tools/diagrams/slots.rs",
+      "crates/twin-desktop/src/verified.rs"
     ]
   }
 }

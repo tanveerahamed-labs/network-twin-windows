@@ -104,4 +104,24 @@ def assess(rows, stage, image):
         verify("app-zoom-search-"+str(factor),focus(check)=="Find source ID or value"
                and len(check["edge"])==3 and min(check["edge"][:2])>0)
     verify("reset",base>0 and height(series[-1])==base and "2 configured members"in names(series[-1]))
+    verify("all-enabled-controls-named",all(check_names(s)for s in series))
+    verify("zoom-named-navigation",all(any("Workspace navigation" in n for n in names(at("zoom"+str(f))))for f in (150,200)))
+    first_match=at("{F3}")
+    recovered=at("clear")
+    verify("forward-source-bytes",names(first_match).count("l1-2")==2 and "Bytes [75, 102)" in names(first_match))
+    verify("filtered-source-identity",all("Bytes [75, 102)" in names(t)for t in (at("nomatch"),recovered))
+           and names(recovered).count("l1-2")==2)
+    previous=at("+{F3}")
+    verify("previous-source-bytes",names(previous).count("l1-1")==2 and "Bytes [47, 74)" in names(previous))
+    start=at("^K")["iteration"]
+    track=series[start:]
+    verify("alternate-finder-key",focus(track[0])=="Find a control" and role(track[0],"Find a control","Edit"))
+    verify("map-table-no-early-action",focus(track[2])=="Map table" and "Member B / B1 / WB" not in names(track[2]))
+    verify("map-table",all(role(track[3],text,"Button")for text in ("Member A / A1 / WA","Member B / B1 / WB"))
+           and any(text.startswith("Virtual listener ")for text in names(track[3])) and "Selected pool Shop" in names(track[3]))
+    verify("map-next-previous",all("Member "+text in names(track[i]) for i,text in [(4,"A · A1"),(5,"B · B1"),(6,"A · A1")]))
+    verify("named-member-target",focus(track[9])=="Member B / B1 / WB" and "Member A · A1"in names(track[9]))
+    verify("member-keyboard-action","Member B · B1" in names(track[10]) and "Active mappings · WB" in names(track[10]))
+    verify("linked-source-record",names(track[11]).count("l1-2")==2 and any(n.startswith("Bytes [")for n in names(track[11])))
+    verify("map-return-to-selection","Member B · B1" in names(track[12]) and "2 configured members" in names(track[12]))
     return verdicts

@@ -26,7 +26,7 @@ def candidate():
     files=q.command("ui-diff","git","diff","--name-only",pin["base"],pin["head"]).splitlines()
     q.require(files==pin["ui_files"] and all(p.startswith("crates/twin-desktop/src/") and p.endswith(".rs")
               for p in files),"A candidate changed non-UI sources")
-    q.require(pin["count"]==original["count"]+4 and len(set(pin["tests"]))==4,"New test set missing")
+    q.require(pin["count"]==original["count"]+9 and len(set(pin["tests"]))==9,"New test set missing")
     q.command("ui-switch","git","-c","core.autocrlf=false","-c","core.longpaths=true",
               "switch","--detach",pin["head"])
     q.spec={**original,**pin}

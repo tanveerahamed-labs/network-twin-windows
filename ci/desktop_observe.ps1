@@ -163,6 +163,7 @@ try {
    if($stage -in 'S3','S4') { $keys+=@('{F6}','find1','{ENTER}','activate1') }
    if($stage -eq 'S2') { $keys+=@('{F6}','find2','{ENTER}','activate2','{F6}','find1','{ENTER}','activate1') }
    $keys+=@('^1','^2','^F','filter','{F3}','nomatch','clear','+{F3}','^3','^4','^1','^0','zoom150','^2','^F','^1','zoom200','^2','^F','^0','^1')
+   $keys+=@('^K','findmap','{ENTER}','activateMap','{F3}','{F3}','+{F3}','{F6}','findmember','{ENTER}','activateMember','^2','^1')
  }
  $focus=@()
  for ($i=0;$i -lt $keys.Count;$i++) {
@@ -186,6 +187,10 @@ try {
          'activate1' {$key=if($focus.Count -eq 1 -and $focus[0].name -eq 'S1 Evidence'){13}else{0}}
          'activate2' {$key=if($focus.Count -eq 1 -and $focus[0].name -eq 'Request timeline'){13}else{0}}
          'activate3' {$key=if($focus.Count -eq 1 -and $focus[0].name -eq 'S3 Compare'){13}else{0}}
+         'findmap' {$steps=@(77,65,80,32,84,65,66)}
+         'findmember' {$steps=@(77,69,77,66,69,82,32,66,32,191)}
+         'activateMap' {$key=if($focus.Count -eq 1 -and $focus[0].name -eq 'Map table'){13}else{0}}
+         'activateMember' {$key=if($focus.Count -eq 1 -and $focus[0].name -eq 'Member B / B1 / WB'){13}else{0}}
          'findled' {$steps=@(76,69,68,71)}
          'find1' {$steps=@(83,49)}
          'find2' {$steps=@(84,73,77,69,76)}
