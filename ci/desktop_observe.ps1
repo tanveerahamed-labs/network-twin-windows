@@ -35,6 +35,47 @@ public static class TestWindow {
   public static string Title(IntPtr h){
     var b=new System.Text.StringBuilder(512); GetWindowText(h,b,512);return b.ToString();
   }
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,System.Text.StringBuilder text,int n);
+  delegate bool Visit(IntPtr h,IntPtr p);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Visit visit,IntPtr p);
+  public static string ClassName(IntPtr h){
+    var b=new System.Text.StringBuilder(256); GetClassName(h,b,256);return b.ToString();
+  }
+  public static IntPtr[] Own(int pid){
+    var list=new System.Collections.Generic.List<IntPtr>();
+    EnumWindows(delegate(IntPtr h,IntPtr parameter){
+      uint x; GetWindowThreadProcessId(h,out x);if(x==pid)list.Add(h);return true;
+    },IntPtr.Zero);
+    return list.ToArray();
+  }
+  public static bool Visible(IntPtr h){return IsWindowVisible(h);}
+  public static IntPtr FindApp(int pid){
+    IntPtr candidate=IntPtr.Zero;
+    int count=0;
+    foreach(var h in Own(pid)){
+      if(!Visible(h)) continue;
+      if(Title(h).StartsWith("Network Twin",StringComparison.OrdinalIgnoreCase))return h;
+      if(ClassName(h)=="Window Class"){candidate=h;count++;}
+    }
+    return count==1?candidate:IntPtr.Zero;
+  }
+  [StructLayout(LayoutKind.Explicit,Size=40)] struct Input {
+    [FieldOffset(0)] public uint type;
+    [FieldOffset(8)] public ushort key;
+    [FieldOffset(12)] public uint flags;
+  }
+  [DllImport("user32.dll",SetLastError=true)] static extern uint SendInput(uint n,Input[] events,int size);
+  public static bool Press(IntPtr h, int pid, int key,int mod){
+    if(FindApp(pid)!=h || GetForegroundWindow()!=h || IntPtr.Size!=8)return false;
+    var seq=new System.Collections.Generic.List<Input>();
+    if(mod!=0)seq.Add(new Input{type=1,key=(ushort)mod});
+    seq.Add(new Input{type=1,key=(ushort)key});
+    seq.Add(new Input{type=1,key=(ushort)key,flags=2});
+    if(mod!=0)seq.Add(new Input{type=1,key=(ushort)mod,flags=2});
+    return SendInput((uint)seq.Count,seq.ToArray(),40)==seq.Count;
+  }
   public static string Frame(IntPtr h) {
     Rect rc;
     var tl=new System.Drawing.Point(0,0);
@@ -72,12 +113,14 @@ try {
    Start-Sleep -Milliseconds 200
    $proc.Refresh()
    if ($proc.HasExited) {break}
-   $window=$proc.MainWindowHandle
+   $window=[TestWindow]::FindApp($proc.Id)
  } while ($window -eq [IntPtr]::Zero -and [datetime]::UtcNow -lt $until)
  if ($proc.HasExited) {
     Write-View ([ordered]@{mode=$env:NTW_MODE; status='exited'; code=$proc.ExitCode; error=($errors.Result -split '\r?\n'|Select-Object -First 4) -join ' '})
     return
  }
+ $all=@([TestWindow]::Own($proc.Id)|ForEach-Object { [ordered]@{name=[TestWindow]::Title($_);class=[TestWindow]::ClassName($_);visible=[TestWindow]::Visible($_)} })
+ Write-View ([ordered]@{mode=$env:NTW_MODE;status='windows';owned=$all})
  if($window -eq [IntPtr]::Zero){Write-View @{mode=$env:NTW_MODE;status='no-window'};return}
  $null=[TestWindow]::ShowWindowAsync($window,3)
  Start-Sleep -Milliseconds 500
@@ -85,6 +128,7 @@ try {
  $node=[System.Windows.Automation.AutomationElement]::FromHandle($window)
  if($node.Current.ProcessId -ne $proc.Id){ throw 'Different app' }
  $activation=$node
+ Start-Sleep -Milliseconds 600
  $a=[Windows.Forms.SystemInformation]::VirtualScreen
  $screen=[ordered]@{mode=$env:NTW_MODE; status='window'; screen=@($a.Width,$a.Height)
      name=$node.Current.Name; winTitle=[TestWindow]::Title($window); audioDevices=[TestWindow]::waveOutGetNumDevs(); dpi=[TestWindow]::GetDpiForWindow($window)
@@ -97,8 +141,13 @@ try {
    Start-Sleep -Milliseconds 1500
    $proc.Refresh()
    if ($proc.HasExited) { Write-View @{mode=$env:NTW_MODE; status='exit-after-window';code=$proc.ExitCode}; return }
+   $pressed=$false
    if ($i -gt 0 -and [TestWindow]::GetForegroundWindow() -eq $window){
-      [Windows.Forms.SendKeys]::SendWait($keys[$i]);Start-Sleep -Milliseconds 620
+      $key=9;$mod=0
+      if($keys[$i].StartsWith('^')){$key=[int][char]$keys[$i][1];$mod=17}
+      if($keys[$i].StartsWith('+')){$mod=16}
+      $pressed=[TestWindow]::Press($window,$proc.Id,$key,$mod)
+      Start-Sleep -Milliseconds 880
    }
    $node=[Windows.Automation.AutomationElement]::FromHandle($window)
    if($node.Current.ProcessId -ne $proc.Id){throw 'Unexpected UIA owner'}
@@ -122,7 +171,7 @@ try {
      $f=[Windows.Automation.AutomationElement]::FocusedElement
      if($null -ne $f -and $f.Current.ProcessId -eq $proc.Id){$realName=[string]$f.Current.Name}
    }catch{}
-   Write-View ([ordered]@{status='tree';cached=$cached;root=$node.Current.Name;frame=[TestWindow]::Frame($window);keyboard=$realName;mode=$env:NTW_MODE;iteration=$i;sent=$keys[$i];foreground=([TestWindow]::GetForegroundWindow() -eq $window);count=$texts.Count;focus=$focus;focusable=@($texts|Where-Object {$_.tab}).Count})
+   Write-View ([ordered]@{status='tree';cached=$cached;pressed=$pressed;class=[TestWindow]::ClassName($window);root=$node.Current.Name;frame=[TestWindow]::Frame($window);keyboard=$realName;mode=$env:NTW_MODE;iteration=$i;sent=$keys[$i];foreground=([TestWindow]::GetForegroundWindow() -eq $window);count=$texts.Count;focus=$focus;focusable=@($texts|Where-Object {$_.tab}).Count})
    if($i -eq 0 -or $i -ge 3) {
     for($j=0;$j -lt [Math]::Min(160,$texts.Count);$j+=12) {
        Write-View ([ordered]@{status='elements';mode=$env:NTW_MODE;iteration=$i;start=$j;elements=@($texts|Select-Object -Skip $j -First 12)})
