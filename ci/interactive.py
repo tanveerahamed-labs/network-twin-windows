@@ -105,6 +105,10 @@ def main():
         q.report("STUDY_RESULTS",visits=len(visits),failures=invalid)
         q.require(not invalid,"One or more study views failed accessibility checks")
 
+    def native_review():
+        import stage_reviews
+        stage_reviews.roundtrip(pair,parts)
+
     def integrated():
         q.warm(inputs,"test")
         text=q.xtask("test","test")
@@ -133,6 +137,8 @@ def main():
     gate("interactive",exercise)
     if q.stage in ("S2","S3","S4"):
         gate("study-controls",study_views)
+    if q.stage=="S4":
+        gate("native-review-files",native_review)
     gate("worker-and-cases",q.check_worker)
     if q.stage in ("S3","S4"):
         gate("default-windows-zone",q.clock_replay)

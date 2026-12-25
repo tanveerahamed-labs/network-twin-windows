@@ -76,7 +76,10 @@ def observe(folder,mode,keyboard=False,dialog=None,expected=None):
     rows=[json.loads(line[5:]) for line in q.decode(r.stdout).splitlines() if line.startswith("VIEW ")]
     q.require(rows, "No desktop observations")
     for item in rows:
-        q.report("STUDY" if dialog=="study" else "SCREEN",**item)
+        channel="STUDY" if dialog=="study" else "SCREEN"
+        if dialog in ("stage-save","stage-open") and q.stage=="S4" and os.environ.get("GITHUB_JOB")=="qualify":
+            channel="REVIEW_WINDOW"
+        q.report(channel,**item)
     return rows
 
 

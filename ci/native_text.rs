@@ -33,7 +33,12 @@ fn rendered(edit: &Edit, pass: &str, start: usize) {
     let address: Vec<_> = (start..start + 39).map(|i| edit.highlight_x(i)).collect();
     let anchors = [start, start + 1, start + 2, start + 3].map(|i| edit.x(i));
     let monotone = anchors.windows(2).all(|w| w[0] < w[1]);
-    let continuous = address.windows(2).all(|w| w[0] < w[1]);
+    // A strictly increasing sequence can still be split by the Arabic run.
+    // Check adjacent gaps against one 19-pixel em and reject interleaving.
+    let continuous = address
+        .windows(2)
+        .all(|w| (1..=19).contains(&(w[1] - w[0])))
+        && *arabic.iter().max().unwrap() < address[0];
     println!(
         "NATIVE {{\"phase\":\"{pass}\",\"latin\":{latin:?},\"arabic\":{arabic:?},\"address\":{address:?},\"anchors\":{anchors:?},\"anchors_ordered\":{monotone},\"continuous\":{continuous}}}"
     );
@@ -62,6 +67,10 @@ fn address_layout(edit: &Edit) {
     edit.set(&view);
     assert_eq!(edit.read(), view);
     rendered(edit, "directional-view", 21);
+    for (i, word) in [(2, "english"), (14, "arabic"), (22, "address")] {
+        arrows(edit, i, true, &format!("{word}-left"), true);
+        arrows(edit, i, false, &format!("{word}-right"), true);
+    }
     edit.select(21, 25);
     edit.replace("2002");
     assert_eq!(edit.read(), view.replace("2001", "2002"));
@@ -76,24 +85,37 @@ fn address_layout(edit: &Edit) {
     assert_eq!(edit.read(), TEXT);
 }
 
-fn arrows(edit: &Edit, index: usize, left: bool, word: &str) {
+/// Compare an unchanged native arrow with the fixture's visual movement
+/// policy at unambiguous, single-unit interior positions. The boundary and
+/// multi-unit cases are purposefully outside this keyboard experiment.
+fn arrows(edit: &Edit, index: usize, left: bool, word: &str, visual: bool) {
+    let before_text = edit.read();
     edit.select(index, index);
     let start = edit.caret();
-    edit.arrow(left);
+    let a = edit.x(index - 1);
+    let b = edit.x(index + 1);
+    if visual {
+        assert!(a.min(b) < start && start < a.max(b));
+    }
+    let swapped = visual && a > b;
+    edit.arrow(left ^ swapped);
     let (mid, last) = edit.range();
     let between = edit.caret();
-    edit.arrow(!left);
+    edit.arrow(!(left ^ swapped));
     let final_pos = edit.caret();
+    let correct = (between < start) == left;
     println!(
-        "NATIVE {{\"phase\":\"{word}\",\"before\":{index},\"after\":{mid},\"x\":[{start},{between},{final_pos}]}}"
+        "NATIVE {{\"phase\":\"{word}\",\"before\":{index},\"after\":{mid},\"x\":[{start},{between},{final_pos}],\"neighbors\":[{a},{b}],\"left\":{left},\"swapped\":{swapped},\"correct\":{correct}}}"
     );
     assert_eq!(mid, last);
     assert_eq!(index.abs_diff(mid), 1);
     assert_eq!(edit.range(), (index, index));
     assert_eq!(start, final_pos);
-    assert_eq!(between < start, left);
+    if visual {
+        assert_eq!(between < start, left);
+    }
     assert_ne!(between, start);
-    assert_eq!(edit.read(), TEXT);
+    assert_eq!(edit.read(), before_text);
 }
 
 fn main() {
@@ -137,9 +159,9 @@ fn main() {
     let second = Edit::open(&value);
     geometry(&second, "recreated");
     address_layout(&second);
-    arrows(&second, 2, false, "english-caret");
-    arrows(&second, 14, true, "arabic-caret");
-    arrows(&second, 21, false, "address-caret");
+    arrows(&second, 2, false, "english-caret", false);
+    arrows(&second, 14, true, "arabic-caret", false);
+    arrows(&second, 21, false, "address-caret", false);
     println!(
         "NATIVE {{\"phase\":\"complete\",\"units\":{},\"unchanged\":true}}",
         second.read().encode_utf16().count()

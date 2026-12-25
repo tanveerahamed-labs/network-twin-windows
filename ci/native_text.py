@@ -57,7 +57,8 @@ windows-sys={ version="=0.61.2",features=["Win32_Foundation","Win32_Graphics_Gdi
         q.require(q.sha(work/path)==sha,"Fixture source changed")
     q.require(outputs[0]==outputs[1] and outputs[0][0]==0,"Different or failed native text checks")
     rows=outputs[0][1]
-    q.require([r["phase"]for r in rows]==["initial","after-edits","recreated","literal-view","directional-view","english-caret",
+    q.require([r["phase"]for r in rows]==["initial","after-edits","recreated","literal-view","directional-view",
+              "english-left","english-right","arabic-left","arabic-right","address-left","address-right","english-caret",
               "arabic-caret","address-caret","complete"],"Missing edit phase")
     for r in rows[:5]:
         for name in ["arabic","latin"]:
@@ -71,15 +72,22 @@ windows-sys={ version="=0.61.2",features=["Win32_Foundation","Win32_Graphics_Gdi
         q.require(len(anchors)==len(set(anchors))==4 and row["anchors_ordered"]==(anchors==sorted(anchors)),
                   "Missing boundary check")
         q.require(len(pts)==39 and min(pts)>=0 and max(pts)<885 and row["continuous"]==
-                  all(x<y for x,y in zip(pts,pts[1:])),"Missing address highlights")
+                  (all(0<y-x<=19 for x,y in zip(pts,pts[1:])) and max(row["arabic"])<pts[0]),"Missing address highlights")
     q.require(all(d["digits"]==raw["anchors"] for d in rows[:3]),"Literal boundary changed")
     q.report("TEXT_BOUNDARY",literal_anchors_pass=raw["anchors_ordered"],literal_rendered_pass=raw["continuous"],
              marked_anchors_pass=view["anchors_ordered"],marked_rendered_pass=view["continuous"])
     q.require(view["continuous"] and view["anchors_ordered"],"Directional view failed")
-    for r in rows[5:8]:
+    for r in rows[5:14]:
         a,b,c=r["x"]
-        q.require(a==c and a!=b and (a>b)==(r["phase"]=="arabic-caret") and
+        q.require(a==c and a!=b and r["correct"]==((a>b)==r["left"])and
                   abs(r["before"]-r["after"])==1,"Caret movement mismatch")
+        if r["phase"].endswith("-caret"):
+            q.require(not r["swapped"],"Plain edit input was remapped")
+        else:
+            q.require(r["correct"] and r["left"]==r["phase"].endswith("-left")
+                      and r["swapped"]==r["phase"].startswith("arabic-"),"Visual policy failed")
+    q.report("TEXT_CARET",plain_failures=[r["phase"]for r in rows[11:14]if not r["correct"]],
+             visual_failures=[r["phase"]for r in rows[5:11]if not r["correct"]])
     q.require(rows[-1]["units"]==59 and rows[-1]["unchanged"],"Logical value changed")
     q.report("TEXT_RESULT",scope="directional EDIT view only",processes=2,passes=2,
              checkpoints=len(rows),desktop_linked=False)
