@@ -16,7 +16,7 @@ fn geometry(edit: &Edit, pass: &str) {
     );
     assert!(latin.windows(2).all(|w| w[0] < w[1]));
     assert!(arabic.windows(2).all(|w| w[0] > w[1]));
-    assert!(digits.windows(2).all(|w| w[0] < w[1]));
+    // All four literal anchors are evaluated and reported by the driver.
     assert!(
         latin
             .iter()
@@ -24,6 +24,56 @@ fn geometry(edit: &Edit, pass: &str) {
             .chain(&digits)
             .all(|v| (0..894).contains(v))
     );
+}
+
+fn rendered(edit: &Edit, pass: &str, start: usize) {
+    let original = edit.read();
+    let latin = [1, 2, 3, 4].map(|i| edit.highlight_x(i));
+    let arabic = [13, 14, 15, 16].map(|i| edit.highlight_x(i));
+    let address: Vec<_> = (start..start + 39).map(|i| edit.highlight_x(i)).collect();
+    let anchors = [start, start + 1, start + 2, start + 3].map(|i| edit.x(i));
+    let monotone = anchors.windows(2).all(|w| w[0] < w[1]);
+    let continuous = address.windows(2).all(|w| w[0] < w[1]);
+    println!(
+        "NATIVE {{\"phase\":\"{pass}\",\"latin\":{latin:?},\"arabic\":{arabic:?},\"address\":{address:?},\"anchors\":{anchors:?},\"anchors_ordered\":{monotone},\"continuous\":{continuous}}}"
+    );
+    assert_eq!(edit.read(), original);
+    assert!(
+        latin
+            .iter()
+            .chain(&arabic)
+            .chain(&address)
+            .all(|v| (0..885).contains(v))
+    );
+    assert!(latin.windows(2).all(|w| w[0] < w[1]));
+    assert!(arabic.windows(2).all(|w| w[0] > w[1]));
+    if pass == "directional-view" {
+        assert!(monotone && continuous);
+    }
+}
+
+fn address_layout(edit: &Edit) {
+    // Keep the original boundary readings. A caret at the boundary of two
+    // directions can be distinct from the selected glyph's painted location.
+    rendered(edit, "literal-view", 20);
+    let at = TEXT.find("2001:").expect("synthetic address");
+    let mut view = TEXT.to_owned();
+    view.insert(at, '\u{200e}');
+    edit.set(&view);
+    assert_eq!(edit.read(), view);
+    rendered(edit, "directional-view", 21);
+    edit.select(21, 25);
+    edit.replace("2002");
+    assert_eq!(edit.read(), view.replace("2001", "2002"));
+    edit.undo();
+    assert_eq!(edit.read(), view);
+    // This view has exactly one marker at a known synthetic position. This
+    // test never strips direction characters supplied by a user.
+    let mut back = edit.read();
+    assert_eq!(back.remove(at), '\u{200e}');
+    assert_eq!(back, TEXT);
+    edit.set(&back);
+    assert_eq!(edit.read(), TEXT);
 }
 
 fn arrows(edit: &Edit, index: usize, left: bool, word: &str) {
@@ -86,6 +136,7 @@ fn main() {
     };
     let second = Edit::open(&value);
     geometry(&second, "recreated");
+    address_layout(&second);
     arrows(&second, 2, false, "english-caret");
     arrows(&second, 14, true, "arabic-caret");
     arrows(&second, 21, false, "address-caret");

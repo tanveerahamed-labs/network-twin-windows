@@ -5,7 +5,10 @@
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::{
     Foundation::{HWND, POINT},
-    Graphics::Gdi::{CreateFontW, DeleteObject, HFONT, UpdateWindow},
+    Graphics::Gdi::{
+        COLOR_HIGHLIGHT, CreateFontW, DeleteObject, GetDC, GetPixel, GetSysColor, HFONT, ReleaseDC,
+        UpdateWindow,
+    },
     UI::{
         Controls::{EM_GETSEL, EM_POSFROMCHAR, EM_REPLACESEL, EM_SETSEL, EM_UNDO},
         Input::KeyboardAndMouse::{GetFocus, SetFocus, VK_LEFT, VK_RIGHT},
@@ -174,6 +177,45 @@ impl Edit {
         assert_ne!(result, -1);
         i32::from(result as i16)
     }
+    /// Find the highlighted part of one UTF-16 character on the owned EDIT.
+    /// No pixels are retained. A missing highlight is an inconclusive reading.
+    pub fn highlight_x(&self, index: usize) -> i32 {
+        let anchor = self.x(index);
+        self.select(index, index + 1);
+        self.refresh();
+        let mut mark = -1;
+        // SAFETY: the acquired DC belongs only to the focused synthetic edit.
+        // All sample locations are within its client area. Every exit after
+        // acquisition releases that DC on the same thread before any assertion.
+        let released = unsafe {
+            let dc = GetDC(self.edit);
+            assert!(!dc.is_null());
+            let selection = GetSysColor(COLOR_HIGHLIGHT);
+            for y in [3, 7, 12] {
+                for (left, right) in [((anchor - 24).max(0), (anchor + 25).min(885)), (0, 885)] {
+                    let mut lo = 885;
+                    let mut hi = -1;
+                    for x in left..right {
+                        if GetPixel(dc, x, y) == selection {
+                            lo = lo.min(x);
+                            hi = hi.max(x);
+                        }
+                    }
+                    if hi >= lo {
+                        mark = (lo + hi) / 2;
+                        break;
+                    }
+                }
+                if mark >= 0 {
+                    break;
+                }
+            }
+            ReleaseDC(self.edit, dc)
+        };
+        assert_ne!(released, 0);
+        mark
+    }
+
     pub fn arrow(&self, left: bool) {
         let key = usize::from(if left { VK_LEFT } else { VK_RIGHT });
         // SAFETY: messages go synchronously to the owned control, never to the

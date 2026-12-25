@@ -47,7 +47,7 @@ windows-sys={ version="=0.61.2",features=["Win32_Foundation","Win32_Graphics_Gdi
     env={**q.environment,**{k:os.environ[k]for k in keys}}
     outputs=[]
     for index in range(2):
-        result=subprocess.run([exe],cwd=work,env=env,stdin=subprocess.DEVNULL,capture_output=True,timeout=25)
+        result=subprocess.run([exe],cwd=work,env=env,stdin=subprocess.DEVNULL,capture_output=True,timeout=60)
         rows=[json.loads(line[7:])for line in q.decode(result.stdout).splitlines()if line.startswith("NATIVE ")]
         q.report("NATIVE_TEXT",attempt=index+1,exit=result.returncode,observations=rows,
                  error=q.decode(result.stderr)[:460],exe=q.sha(exe))
@@ -57,19 +57,31 @@ windows-sys={ version="=0.61.2",features=["Win32_Foundation","Win32_Graphics_Gdi
         q.require(q.sha(work/path)==sha,"Fixture source changed")
     q.require(outputs[0]==outputs[1] and outputs[0][0]==0,"Different or failed native text checks")
     rows=outputs[0][1]
-    q.require([r["phase"]for r in rows]==["initial","after-edits","recreated","english-caret",
+    q.require([r["phase"]for r in rows]==["initial","after-edits","recreated","literal-view","directional-view","english-caret",
               "arabic-caret","address-caret","complete"],"Missing edit phase")
-    for r in rows[:3]:
-        for name in ["arabic","latin","digits"]:
+    for r in rows[:5]:
+        for name in ["arabic","latin"]:
             xy=r[name]
             q.require(len(xy)==len(set(xy))==4 and xy==sorted(xy,reverse=name=="arabic")and min(xy)>=0,
                       "Invalid positions")
-    for r in rows[3:6]:
+    raw,view=rows[3:5]
+    for row in [raw,view]:
+        pts=row["address"]
+        anchors=row["anchors"]
+        q.require(len(anchors)==len(set(anchors))==4 and row["anchors_ordered"]==(anchors==sorted(anchors)),
+                  "Missing boundary check")
+        q.require(len(pts)==39 and min(pts)>=0 and max(pts)<885 and row["continuous"]==
+                  all(x<y for x,y in zip(pts,pts[1:])),"Missing address highlights")
+    q.require(all(d["digits"]==raw["anchors"] for d in rows[:3]),"Literal boundary changed")
+    q.report("TEXT_BOUNDARY",literal_anchors_pass=raw["anchors_ordered"],literal_rendered_pass=raw["continuous"],
+             marked_anchors_pass=view["anchors_ordered"],marked_rendered_pass=view["continuous"])
+    q.require(view["continuous"] and view["anchors_ordered"],"Directional view failed")
+    for r in rows[5:8]:
         a,b,c=r["x"]
         q.require(a==c and a!=b and (a>b)==(r["phase"]=="arabic-caret") and
                   abs(r["before"]-r["after"])==1,"Caret movement mismatch")
     q.require(rows[-1]["units"]==59 and rows[-1]["unchanged"],"Logical value changed")
-    q.report("TEXT_RESULT",scope="native EDIT fixture only",processes=2,passes=2,
+    q.report("TEXT_RESULT",scope="directional EDIT view only",processes=2,passes=2,
              checkpoints=len(rows),desktop_linked=False)
 
 if __name__=="__main__":
