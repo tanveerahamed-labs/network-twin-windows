@@ -47,8 +47,13 @@ def software_copy(folder):
     return stage
 
 
-def observe(folder,mode,keyboard=False,dialog=None,expected=None):
-    if dialog is None:
+def observe(folder,mode,keyboard=False,dialog=None,expected=None,repeat_view=False):
+    if repeat_view:
+        dest=q.trial/mode
+        q.require(os.environ["GITHUB_JOB"]=="rows" and q.stage=="S1" and mode=="software"
+                  and keyboard and dialog is None and dest.resolve(strict=True)==dest and
+                  not any(dest.iterdir()),"Not an empty repeat observation")
+    elif dialog is None:
         dest=q.fresh(q.trial/mode)
     else:
         q.require(dialog in ("save","reopen","handoff","import","out-of-scope","wrong-output","study","stage-save","stage-open")and not keyboard and mode=="software",

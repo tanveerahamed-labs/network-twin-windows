@@ -102,6 +102,19 @@ def assess(rows, stage, image):
     verify("exercise-selector",any(e["name"] and e["role"]=="ComboBox" for e in ledger["elements"]))
     verify("source-focus",focus(series[ledger["iteration"]+1])=="Find source ID or value")
     verify("filter-selects-B1","l1-2"in names(at("filter"))and "l1-1"not in names(at("filter")))
+    row=at("filter")["elements"]
+    selected=[i for i,e in enumerate(row) if e["role"]=="Button" and e["name"]=="l1-2"]
+    def pair(i):
+        if i+1>=len(row) or any(row[k]["off"] or len(row[k]["rect"])!=4 for k in (i,i+1)):
+            return False
+        button,label=row[i],row[i+1]
+        left,top,width,height=button["rect"]
+        x,y,w,h=label["rect"]
+        sw,sh=windows[0]["screen"]
+        return (label["role"]=="Text" and label["name"]=="B / B1" and min(width,w,h,height)>0
+                and 0<=left<left+width<=x<x+w<=sw and 0<=top<top+height<=sh
+                and 0<=y<y+h<=sh and max(top,y)<min(top+height,y+h))
+    verify("filtered-row-content",len(selected)==1 and pair(selected[0]))
     verify("hidden-selection","Selected row is outside the current filter."in names(at("nomatch"))
            and "No matching lines." in names(at("nomatch")))
     verify("recovered-selection",all(n in names(at("clear"))for n in ("l1-1","l1-2"))
