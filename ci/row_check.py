@@ -1,4 +1,4 @@
-"""S1 presentation fault exercise. Build only in a disposable private Windows VM."""
+"""S1 presentation fault exercise. Build only in a disposable GitHub-hosted Windows VM."""
 import csv
 import json
 from pathlib import Path

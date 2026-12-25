@@ -17,11 +17,22 @@ run-name: Windows ${{ inputs.stage }} verification
 permissions:
   contents: read
 concurrency:
-  group: network-twin-private-windows
+  group: network-twin-windows
   cancel-in-progress: false
 jobs:
   qualify:
-    if: github.repository == 'tanveerahamed-labs/network-twin-windows' && github.event.repository.private == true && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'tanveerahamed-labs/network-twin-windows' &&
+      github.event.repository.id == 1509603043 &&
+      github.event.repository.visibility == 'public' &&
+      toJSON(github.event.repository.private) == 'false' &&
+      toJSON(github.event.repository.fork) == 'false' &&
+      github.actor_id == '150244631' &&
+      github.actor == 'Tanveerahamed-Dev' &&
+      github.triggering_actor == 'Tanveerahamed-Dev' &&
+      github.ref == 'refs/heads/main' &&
+      github.run_attempt == 1
     outputs:
       native: ${{ steps.run.outputs.native }}
       package: ${{ steps.run.outputs.package }}
@@ -57,7 +68,19 @@ jobs:
 
   compare:
     needs: qualify
-    if: always() && github.repository == 'tanveerahamed-labs/network-twin-windows' && github.event.repository.private == true && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    if: >-
+      always() &&
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'tanveerahamed-labs/network-twin-windows' &&
+      github.event.repository.id == 1509603043 &&
+      github.event.repository.visibility == 'public' &&
+      toJSON(github.event.repository.private) == 'false' &&
+      toJSON(github.event.repository.fork) == 'false' &&
+      github.actor_id == '150244631' &&
+      github.actor == 'Tanveerahamed-Dev' &&
+      github.triggering_actor == 'Tanveerahamed-Dev' &&
+      github.ref == 'refs/heads/main' &&
+      github.run_attempt == 1
     runs-on: windows-2025
     timeout-minutes: 4
     permissions:
@@ -81,6 +104,8 @@ jobs:
           QUALIFY_STAGE: ${{ inputs.stage }}
         run: |
           $ErrorActionPreference = 'Stop'
+          . ./ci/public_dispatch.ps1
+          Assert-NetworkTwinDispatch
           $record = (Get-Content -Raw -LiteralPath ./ci/candidates.json | ConvertFrom-Json -AsHashtable)[$env:QUALIFY_STAGE]
           if ($record.head -cnotmatch '^[a-f0-9]{40}$') { throw 'Unrecognized repair' }
           $env:EXPECTED_EPOCH = git show -s --format=%ct $record.head

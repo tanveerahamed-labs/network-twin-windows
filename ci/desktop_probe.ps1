@@ -1,11 +1,7 @@
 # Readiness of the disposable VM, never an application acceptance result.
 $ErrorActionPreference = 'Stop'
-if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
-    $env:RUNNER_OS -ne 'Windows' -or $env:GITHUB_REPOSITORY_ID -ne '1509603043' -or
-    $env:GITHUB_EVENT_NAME -ne 'workflow_dispatch' -or $env:GITHUB_REF -ne 'refs/heads/main' -or
-    (Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json).repository.private -ne $true) {
-    throw 'Only the private disposable Windows runner is supported.'
-}
+. (Join-Path $PSScriptRoot 'public_dispatch.ps1')
+Assert-NetworkTwinDispatch
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing,UIAutomationTypes,UIAutomationClient,WindowsBase
 $refs=@("System.dll","System.Drawing.dll","System.Windows.Forms.dll",
     [System.Windows.Automation.AutomationElement].Assembly.Location,

@@ -4,11 +4,22 @@ name: Windows readiness
 permissions:
   contents: read
 concurrency:
-  group: network-twin-private-windows
+  group: network-twin-windows
   cancel-in-progress: false
 jobs:
   readiness:
-    if: github.repository == 'tanveerahamed-labs/network-twin-windows' && github.event.repository.private == true && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'tanveerahamed-labs/network-twin-windows' &&
+      github.event.repository.id == 1509603043 &&
+      github.event.repository.visibility == 'public' &&
+      toJSON(github.event.repository.private) == 'false' &&
+      toJSON(github.event.repository.fork) == 'false' &&
+      github.actor_id == '150244631' &&
+      github.actor == 'Tanveerahamed-Dev' &&
+      github.triggering_actor == 'Tanveerahamed-Dev' &&
+      github.ref == 'refs/heads/main' &&
+      github.run_attempt == 1
     runs-on: windows-2025
     timeout-minutes: 5
     steps:
@@ -23,4 +34,10 @@ jobs:
           show-progress: false
       - name: Check the disposable VM and immutable source references
         shell: pwsh
-        run: ./ci/host.ps1 -Stage Preflight
+        run: |
+          . ./ci/host.ps1 -Stage Preflight
+          ./ci/test_dispatch.ps1
+          python -I -B -X utf8 ./ci/test_desktop.py
+          if ($LASTEXITCODE -ne 0) { throw 'Archive controls failed' }
+          python -I -B -X utf8 ./ci/test_compare.py
+          if ($LASTEXITCODE -ne 0) { throw 'Comparison controls failed' }

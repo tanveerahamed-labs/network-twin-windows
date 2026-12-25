@@ -6,15 +6,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
-if ($env:GITHUB_ACTIONS -cne 'true' -or $env:GITHUB_REPOSITORY -cne 'tanveerahamed-labs/network-twin-windows' -or
-    $env:GITHUB_REPOSITORY_ID -ne '1509603043' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
-    $env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ARCH -ne 'X64' -or $env:GITHUB_RUN_ID -notmatch '^\d+$' -or
-    $env:GITHUB_REF -ne 'refs/heads/main' -or $env:GITHUB_EVENT_NAME -ne 'workflow_dispatch' -or $env:GITHUB_RUN_ATTEMPT -ne '1') {
-    throw 'Run only by manual dispatch on the private hosted Windows VM.'
-}
-if ((Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json).repository.private -ne $true) {
-    throw 'Private repository required.'
-}
+. (Join-Path $PSScriptRoot 'public_dispatch.ps1')
+Assert-NetworkTwinDispatch
 $Control = (Resolve-Path -LiteralPath $env:GITHUB_WORKSPACE).Path
 # Each hosted job has a new VM. A stable path keeps run IDs out of compiled file locations.
 $Root = if ($Stage -eq 'Preflight') { 'C:\ntw-' + $env:GITHUB_RUN_ID } else { "C:\ntw-$Stage-verified" }

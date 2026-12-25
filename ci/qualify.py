@@ -566,8 +566,13 @@ def initialize(lanes=("native", "package")):
     require(os.name=="nt" and os.environ.get("GITHUB_ACTIONS")=="true" and
             os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted" and
             os.environ.get("GITHUB_REPOSITORY_ID")=="1509603043" and
-            os.environ.get("GITHUB_REPOSITORY")=="tanveerahamed-labs/network-twin-windows",
-            "Hosted private Windows jobs only")
+            os.environ.get("GITHUB_REPOSITORY")=="tanveerahamed-labs/network-twin-windows" and
+            os.environ.get("GITHUB_EVENT_NAME")=="workflow_dispatch" and
+            os.environ.get("GITHUB_REF")=="refs/heads/main" and
+            os.environ.get("GITHUB_ACTOR_ID")=="150244631" and
+            os.environ.get("GITHUB_RUN_ATTEMPT")=="1" and
+            os.environ.get("NTW_PUBLIC_DISPATCH")=="verified",
+            "Owner-dispatched public Windows jobs only")
     stage=sys.argv[1]
     lane=sys.argv[3]
     require(lane in lanes,"Invalid job type")

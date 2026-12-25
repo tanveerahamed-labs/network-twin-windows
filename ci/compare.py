@@ -109,6 +109,9 @@ def main():
            and env.get("RUNNER_ENVIRONMENT") == "github-hosted"
            and env.get("GITHUB_REF") == "refs/heads/main"
            and env.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+           and env.get("GITHUB_REPOSITORY") == "tanveerahamed-labs/network-twin-windows"
+           and env.get("GITHUB_ACTOR_ID") == "150244631"
+           and env.get("NTW_PUBLIC_DISPATCH") == "verified"
            and env.get("GITHUB_RUN_ATTEMPT") == "1"
            and env.get("BUILD_RESULT") == "success", "Hosted build jobs must both pass")
     stage = env["QUALIFY_STAGE"]

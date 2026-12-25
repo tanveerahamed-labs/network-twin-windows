@@ -1,6 +1,24 @@
 # Network Twin Windows qualification
 
-This private repository checks the exact commits on `repair/S1` through `repair/S4`. The `main` branch contains only verification files. These development builds use synthetic examples only.
+This public repository contains the Windows verification workflows and separate development snapshots of Network Twin. The examples are synthetic. No supported release is available.
+
+| Branch | Purpose |
+| --- | --- |
+| [main](https://github.com/tanveerahamed-labs/network-twin-windows/tree/main) | CI definitions, build and test controls, and reference hashes |
+| [repair/S4](https://github.com/tanveerahamed-labs/network-twin-windows/tree/repair/S4) | Latest stage of the frozen reproducibility series |
+| [accessibility/S4](https://github.com/tanveerahamed-labs/network-twin-windows/tree/accessibility/S4) | Latest desktop candidate, including earlier workspaces |
+| repair/S1 through repair/S3 | Earlier frozen stage sources |
+| accessibility/S1 through accessibility/S3 | Earlier desktop candidates |
+
+The [reproducible Windows baseline](https://github.com/tanveerahamed-labs/network-twin-windows/tree/windows-reproducible-s1-s4-v1) records all four source commits and package hashes in the annotated tag.
+
+## Public CI
+
+The repository owner starts checks manually on the original main branch. Workflows reject forks, other users, other events and reruns. All jobs use standard Windows runners, read-only repository contents and a pinned checkout. Pull requests and pushes do not start jobs. Test only public synthetic data. All workflow logs are public.
+
+Start with **Windows readiness** to check runner capabilities, dispatch restrictions and source references. Use **Interactive Windows candidate** for keyboard input, focus, accessibility observations, study views and regression tests. **Windows file exercise** checks the S1–S3 file workflows. The S4 interactive job also checks its files. **Windows row identity exercise** compares the ordinary desktop with a deliberately stale table in a disposable copy and checks the ordinary desktop again.
+
+**Native Windows edit control** runs an isolated mixed-direction text experiment. That experiment is separate from the application. Native speech output, platform scaling, disconnected and remote sessions, and production workload acceptance require additional evidence.
 
 ## Run a stage
 
@@ -36,6 +54,6 @@ The [controlled experiment](https://github.com/tanveerahamed-labs/network-twin-w
 
 ## Scheduling and boundaries
 
-Keep the organization’s zero-dollar overage block enabled. Check the remaining included allowance before each dispatch. The workflows are manual, use a single concurrency group, and never self-retry. The readiness job allows five minutes. The worker and reader measurement allows 45 minutes for all four stages. The separate desktop reference jobs run one at a time and allow up to 25, 33, 52 and 54 minutes for S1 through S4. The default build limit is 30 minutes per job. The historical S3 recovery option allows 45 minutes for the [earlier timeout](https://github.com/tanveerahamed-labs/network-twin-windows/actions/runs/51520149399). The `cold-repro` option allows 55 minutes per job. The `full-desktop` option allows 30, 45, 60 and 70 minutes for each S1, S2, S3 and S4 job respectively. The comparison has a separate four-minute ceiling. These are job scheduling limits. All choices enforce the same tests and identity checks. Keep every timed-out or failed attempt visible.
+Keep the organization’s zero-dollar overage block enabled. Use only the standard GitHub-hosted Windows runner. [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) explains which public jobs are free. The workflows are manual, use a single concurrency group, and never self-retry. The readiness job allows five minutes. The worker and reader measurement allows 45 minutes for all four stages. The separate desktop reference jobs run one at a time and allow up to 25, 33, 52 and 54 minutes for S1 through S4. The default build limit is 30 minutes per job. The historical S3 recovery option allows 45 minutes for the [earlier timeout](https://github.com/tanveerahamed-labs/network-twin-windows/actions/runs/51520149399). The `cold-repro` option allows 55 minutes per job. The `full-desktop` option allows 30, 45, 60 and 70 minutes for each S1, S2, S3 and S4 job respectively. The comparison has a separate four-minute ceiling. These are job scheduling limits. All choices enforce the same tests and identity checks. Keep every timed-out or failed attempt visible.
 
 Use the pinned toolchain and locked dependencies. Never import private grade keys, customer data or credentials. No compiled package, Actions cache or binary artifact is uploaded. The Windows evidence covers the tested hosted environment. Interactive accessibility, offline desktop acceptance, field timing and release authorization remain separate.

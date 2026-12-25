@@ -5,11 +5,22 @@ run-name: Windows desktop references
 permissions:
   contents: read
 concurrency:
-  group: network-twin-private-windows
+  group: network-twin-windows
   cancel-in-progress: false
 jobs:
   reference:
-    if: github.repository == 'tanveerahamed-labs/network-twin-windows' && github.event.repository.private == true && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'tanveerahamed-labs/network-twin-windows' &&
+      github.event.repository.id == 1509603043 &&
+      github.event.repository.visibility == 'public' &&
+      toJSON(github.event.repository.private) == 'false' &&
+      toJSON(github.event.repository.fork) == 'false' &&
+      github.actor_id == '150244631' &&
+      github.actor == 'Tanveerahamed-Dev' &&
+      github.triggering_actor == 'Tanveerahamed-Dev' &&
+      github.ref == 'refs/heads/main' &&
+      github.run_attempt == 1
     runs-on: windows-2025
     strategy:
       fail-fast: false
