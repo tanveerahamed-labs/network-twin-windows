@@ -126,7 +126,14 @@ public static class TestWindow {
       if(!OnScreen(action)||!OnScreen(field))return "control-not-visible";
       if(!Match(action,name))return "action-mismatch";
       IntPtr result;
-      if(GetForegroundWindow()!=parent||SetCaption(field,0x0C,IntPtr.Zero,file,3,2500,out result)==IntPtr.Zero||
+      if(GetForegroundWindow()!=parent)return "lost-dialog";
+      if(kind=="save" && leaf=="review.sqlite3"){
+          // Replace the selected default name through the edit control. Wait
+          // for the save picker to reconcile its filename and file type.
+          if(ControlClick(field,0x00B1,IntPtr.Zero,(IntPtr)(-1),3,2500,out result)==IntPtr.Zero ||
+             SetCaption(field,0x00C2,(IntPtr)1,file,3,2500,out result)==IntPtr.Zero)return "edit-refused";
+          System.Threading.Thread.Sleep(580);
+      }else if(SetCaption(field,0x0C,IntPtr.Zero,file,3,2500,out result)==IntPtr.Zero||
           result==IntPtr.Zero)return "edit-refused";
       var check=DialogParts(parent,pid);
       if(check.Length!=2||Array.IndexOf(check,action)<0||Array.IndexOf(check,field)<0||

@@ -305,6 +305,8 @@ function Invoke-SyntheticFileExercise {
         Send-TestKey 83 17
         Invoke-OwnedDialog 'save' 'review.sqlite3'
         Test-Sighted 'Saved as revision 1.' 'reported save'
+        $after=@([IO.Directory]::GetFiles($spot)|ForEach-Object {[IO.Path]::GetFileName($_)}|Where-Object {$_ -cmatch '^[A-Za-z0-9_.-]{1,60}$'})
+        Write-View ([ordered]@{status='catalog-output';expected='review.sqlite3';files=$after})
         Write-FileCheck 'catalog exists' ([IO.File]::Exists("$spot\review.sqlite3"))
       }
       'reopen' {
