@@ -1,0 +1,76 @@
+name: Integrated S1-S5 checks
+run-name: Integrated S1-S5 at 59b64057 / ${{ inputs.lane }}
+'on':
+  workflow_dispatch:
+    inputs:
+      lane:
+        description: Verification scope on the pinned public source
+        required: true
+        type: choice
+        options: [all, windows, portable]
+        default: all
+permissions:
+  contents: read
+concurrency:
+  group: network-twin-windows
+  cancel-in-progress: false
+jobs:
+  windows:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'tanveerahamed-labs/network-twin-windows' &&
+      github.event.repository.id == 1509603043 &&
+      github.event.repository.visibility == 'public' &&
+      toJSON(github.event.repository.private) == 'false' &&
+      toJSON(github.event.repository.fork) == 'false' &&
+      github.actor_id == '150244631' &&
+      github.actor == 'Tanveerahamed-Dev' &&
+      github.triggering_actor == 'Tanveerahamed-Dev' &&
+      github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
+      (inputs.lane == 'all' || inputs.lane == 'windows')
+    runs-on: windows-2025
+    timeout-minutes: 115
+    steps:
+      - name: Read the manual controls and public snapshot history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          fetch-tags: false
+          submodules: false
+          persist-credentials: false
+          lfs: false
+          show-progress: false
+      - name: Verify the owner request and run Windows checks on the pinned tree
+        shell: pwsh
+        run: |
+          . ./ci/host.ps1 -Stage Preflight
+          python -I -B -X utf8 ./ci/integrated.py windows
+          if ($LASTEXITCODE -ne 0) { throw 'Integrated Windows checks did not all pass.' }
+  portable:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'tanveerahamed-labs/network-twin-windows' &&
+      github.event.repository.id == 1509603043 &&
+      github.event.repository.visibility == 'public' &&
+      toJSON(github.event.repository.private) == 'false' &&
+      toJSON(github.event.repository.fork) == 'false' &&
+      github.actor_id == '150244631' &&
+      github.actor == 'Tanveerahamed-Dev' &&
+      github.triggering_actor == 'Tanveerahamed-Dev' &&
+      github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
+      (inputs.lane == 'all' || inputs.lane == 'portable')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Read the manual controls and public snapshot history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          fetch-tags: false
+          submodules: false
+          persist-credentials: false
+          lfs: false
+          show-progress: false
+      - name: Check portable library behavior on the same public snapshot
+        shell: bash
+        run: python3 -I -B -X utf8 ./ci/integrated.py portable
