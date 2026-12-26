@@ -32,14 +32,43 @@ PLAN = {
 }
 
 
-def copy_for_view(pair):
-    # Keep the originally packaged tree separate from the portable test renderer.
+def host_graphics():
+    # Measure the default context in another process, on the same disposable VM.
+    child={k:v for k,v in q.environment.items() if k not in ("RUSTC_WRAPPER","NTW_GNU_DLLTOOL")}
+    child.update({k:os.environ[k] for k in (
+        "GITHUB_ACTIONS","GITHUB_ACTOR","GITHUB_ACTOR_ID","GITHUB_TRIGGERING_ACTOR",
+        "GITHUB_REPOSITORY","GITHUB_REPOSITORY_ID","GITHUB_RUN_ID","GITHUB_RUN_ATTEMPT",
+        "GITHUB_EVENT_NAME","GITHUB_EVENT_PATH","GITHUB_REF","GITHUB_SHA",
+        "RUNNER_ENVIRONMENT","RUNNER_ARCH","RUNNER_OS")})
+    shell=Path(os.environ["SystemRoot"])/"System32/WindowsPowerShell/v1.0/powershell.exe"
+    p=subprocess.run([shell,"-NoLogo","-NoProfile","-NonInteractive","-STA",
+                      "-File",q.control/"ci/desktop_probe.ps1"],cwd=q.trial,env=child,
+                     stdin=subprocess.DEVNULL,capture_output=True,timeout=80)
+    marker="NT DESKPROBE "
+    values=[json.loads(s[len(marker):]) for s in q.decode(p.stdout).splitlines() if s.startswith(marker)]
+    require(p.returncode==0 and len(values)==1,"Missing stock graphics probe")
+    item=values[0]
+    report("DISPLAY",gl_observed=bool(item["opengl"] and item["opengl"]!="unavailable"),
+           **{k:item[k] for k in ("interactive","session","width","height","remote",
+                                  "painted","opengl","renderer","failure","issue")})
+    require(item["interactive"] and item["painted"] and item["session"]>0
+            and not item["failure"],"Default display measurement incomplete")
+
+
+def plain_copy(pair):
+    stage=q.root/"software"/pair.name
+    shutil.copytree(pair,stage)
+    require(q.inventory(stage)==q.inventory(pair),"Ordinary copy changed")
+    return stage
+
+
+def copy_for_view(pair,stage):
+    # Hold the app bytes, path and working directory fixed for the before/after launches.
+    expected=q.inventory(pair)
+    require(q.inventory(stage)==expected,"Unmodified copy changed before renderer setup")
     libs=graphics.provision(Path("C:/ntw-"+os.environ["GITHUB_RUN_ID"]))
     manifest={f.name:sha(f) for f in sorted(libs.iterdir())}
     require(digest(json.dumps(manifest,sort_keys=True).encode())==RENDERER,"Unexpected renderer")
-    stage=q.root/"software"/pair.name
-    shutil.copytree(pair,stage)
-    expected=q.inventory(pair)
     for name in DLLS:
         require(name not in expected,"Renderer in ordinary package")
         shutil.copyfile(libs/name,stage/name)
@@ -50,8 +79,9 @@ def copy_for_view(pair):
 
 
 def observe(suite,folder,libs=None):
-    mode="stock" if not libs else "software"
-    dest=q.trial/mode
+    mode=suite if suite in ("stock","plain-copy") else "software"
+    require((libs is not None)==(mode=="software"),"Invalid renderer selection")
+    dest=q.trial/("stock" if mode=="stock" else "software")
     require(dest.resolve(strict=True)==dest and dest.is_dir(),"Unexpected view directory")
     child={k:v for k,v in q.environment.items() if k not in ("RUSTC_WRAPPER","NTW_GNU_DLLTOOL")}
     child.update({k:os.environ[k] for k in ("GITHUB_REPOSITORY_ID","RUNNER_ENVIRONMENT","RUNNER_OS","GITHUB_JOB")})
@@ -68,9 +98,19 @@ def observe(suite,folder,libs=None):
     for item in rows:
         report("WINDOW",journey=suite,observation=item)
     if proc.returncode:
-        report("OBSERVER_ERROR",journey=suite,exit=proc.returncode,message=q.decode(proc.stderr)[:400])
+        where=re.search(r"integrated_ui\.ps1:(\d+)",q.decode(proc.stderr),re.I)
+        report("OBSERVER_ERROR",journey=suite,exit=proc.returncode,stderr_sha256=digest(proc.stderr),
+               script_line=int(where[1]) if where else None)
     def select(status):
         return [v for v in rows if v["status"]==status]
+    start=select("startup")
+    require(len(start)==1 and start[0]["desktop"]==sha(folder/"NetworkTwin.exe")
+            and start[0]["mode"]==mode and sorted(start[0]["bundled"])==sorted(DLLS if libs else []),
+            "Startup not bound to the expected desktop and renderer")
+    if select("exited"):
+        failure=select("exited")[0]
+        raise RuntimeError("Exit before window confirmation: "+str(failure["code"])+" / "+
+                           failure["detail"]["diagnostic"])
     require(proc.returncode==0 and len(select("window"))==1 and not select("forced-close")
             and len(select("exit"))==1 and select("exit")[0]["code"]==0,"Incomplete desktop process")
     frame=select("window")[0]
@@ -78,7 +118,7 @@ def observe(suite,folder,libs=None):
     frames=[v["frame"] for v in rows if "frame" in v]
     require(frames and all(re.fullmatch(r"\d+x\d+/\d+x\d+/\d+/[0-9a-f]{64}",s)
                            and int(s.split("/")[2])>=32 for s in frames),"Missing or empty frame")
-    if suite=="stock":
+    if suite in ("stock","plain-copy"):
         require([v["text"] for v in select("label")]==["S4 / EXTEND"],"No stock landing page")
         return
     require({v["name"].lower():v["sha"] for v in frame["renderer"] if v["location"]}==
@@ -120,12 +160,15 @@ def observe(suite,folder,libs=None):
 
 def windows_views(pair,gate):
     fresh(q.trial/"stock")
+    gate("display-measurement",host_graphics)
     gate("desktop-stock",lambda: observe("stock",pair))
-    copy=gate("view-renderer",lambda: copy_for_view(pair))
+    dest=fresh(q.trial/"software")
+    staged=plain_copy(pair)
+    gate("desktop-plain-copy",lambda: observe("plain-copy",staged))
+    copy=gate("view-renderer",lambda: copy_for_view(pair,staged))
     if copy is None:
         raise RuntimeError("Software views were blocked by provisioning")
     stage,libs,sealed=copy
-    dest=fresh(q.trial/"software")
     for suite in ("routes","compare","explain","scale","room","save"):
         gate("desktop-"+suite,lambda: observe(suite,stage,libs))
     def compare_files():

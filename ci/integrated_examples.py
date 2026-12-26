@@ -126,6 +126,15 @@ def sweep(stage):
             if stage==4:
                 require(value["kind"]==kind and value["digest"] and value["reader"]==extension
                         and value["assessment"]["decision"] in ("clear","hold","block"),"Reader binding")
+                reading={k:value[k] for k in ("kind","source","bytes","assessment","anchors")}
+                typed=[value["format"],value["version"],value["scope"],extension,reading]
+                def compact(v):
+                    return json.dumps(v,ensure_ascii=False,separators=(",",":")).encode()
+                require(value["digest"]==digest(compact(typed)) and compact(value)+b"\n"==body,
+                        "Changed binding or serialization")
+                report("EXTEND",study=kind,case=case,decision=value["assessment"]["decision"],
+                       reader=extension,input=value["source"],reading=digest(compact(reading)),
+                       binding=value["digest"],output=digest(body))
             state="rendered"
             if stage==5:
                 require(value["study"]["kind"]==kind and value["digest"],"Study binding")

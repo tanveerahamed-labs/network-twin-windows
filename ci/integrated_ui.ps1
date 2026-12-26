@@ -7,12 +7,14 @@ $root='C:\ntw-S5-verified'
 $base=$env:NTW_APP_ROOT
 $spot=$env:NTW_QA_ROOT
 $suite=$env:NTW_SUITE
+$expectedMode=if($suite -ceq 'stock'){'stock'}elseif($suite -ceq 'plain-copy'){'plain-copy'}else{'software'}
+$expectedWork=if($suite -ceq 'stock'){"$root\e\stock"}else{"$root\e\software"}
 if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:GITHUB_REPOSITORY_ID -cne '1509603043' -or
     $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_JOB -cne 'windows' -or
     $stage -cne 'S5' -or $env:NTW_UI_JOB -cnotmatch '^[1-9][0-9]*$' -or
-    $suite -cnotin @('stock','routes','explain','compare','scale','save','open','room') -or
-    $env:NTW_MODE -cne $(if($suite -ceq 'stock'){'stock'}else{'software'}) -or
-    $spot -cne "$root\e\$env:NTW_MODE" -or [Environment]::CurrentDirectory -ine $spot -or
+    $suite -cnotin @('stock','plain-copy','routes','explain','compare','scale','save','open','room') -or
+    $env:NTW_MODE -cne $expectedMode -or $spot -cne $expectedWork -or
+    [Environment]::CurrentDirectory -ine $spot -or
     $base -cnotmatch '^C:\\ntw-S5-verified\\(t\\pairs|software)\\[0-9a-f]{64}$' -or
     ![Environment]::UserInteractive -or [Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0) {
     throw 'A dedicated hosted interactive job is required'
@@ -25,6 +27,21 @@ function Get-ModuleSha([string]$FilePath) {
  finally { $inputFile.Dispose(); $algo.Dispose() }
 }
 function Write-View($record) { [Console]::WriteLine('VIEW '+($record|ConvertTo-Json -Depth 6 -Compress)) }
+function Get-StartupEvidence([string]$Message) {
+    # Keep diagnostics bounded. Do not print arbitrary stderr or profile locations.
+    $kind='unclassified'
+    if(!$Message){$kind='empty'}
+    elseif($Message.Contains('egui_glow requires opengl 2.0+')){$kind='egui_glow requires opengl 2.0+'}
+    elseif($Message.Contains('PainterError')){$kind='PainterError'}
+    elseif($Message -match 'glutin'){$kind='glutin'}
+    elseif($Message -match 'OpenGL'){$kind='OpenGL'}
+    $hash=[Security.Cryptography.SHA256]::Create()
+    try{
+        $bytes=[Text.Encoding]::UTF8.GetBytes($Message)
+        $identity=[BitConverter]::ToString($hash.ComputeHash($bytes)).Replace('-','').ToLowerInvariant()
+        return [ordered]@{diagnostic=$kind;stderr_text_sha256=$identity;utf8_bytes=$bytes.Length}
+    }finally{$hash.Dispose()}
+}
 Add-Type -AssemblyName UIAutomationTypes,UIAutomationClient,WindowsBase,System.Windows.Forms,System.Drawing
 Add-Type -ReferencedAssemblies 'System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Forms.dll' -TypeDefinition @'
 using System;
@@ -443,6 +460,8 @@ function Test-Record {
     Write-View ([ordered]@{status='record';digests=@($values|Sort-Object -Unique)})
 }
 $exe=Join-Path $base 'NetworkTwin.exe'
+Write-View ([ordered]@{status='startup';mode=$expectedMode;desktop=(Get-ModuleSha $exe)
+           bundled=@(@('opengl32.dll','libgallium_wgl.dll')|Where-Object {Test-Path -LiteralPath (Join-Path $base $_)})})
 $trial=New-Object Diagnostics.ProcessStartInfo
 $trial.FileName=$exe
 $trial.WorkingDirectory=$spot
@@ -464,7 +483,8 @@ try {
    $window=[TestWindow]::FindApp($proc.Id)
  } while ($window -eq [IntPtr]::Zero -and [datetime]::UtcNow -lt $until)
  if ($proc.HasExited) {
-    Write-View ([ordered]@{mode=$env:NTW_MODE; status='exited'; code=$proc.ExitCode})
+    $detail=Get-StartupEvidence $errors.Result
+    Write-View ([ordered]@{mode=$env:NTW_MODE; status='exited'; code=$proc.ExitCode; detail=$detail})
     return
  }
  $all=@([TestWindow]::Own($proc.Id)|ForEach-Object { [ordered]@{name=[TestWindow]::Title($_);class=[TestWindow]::ClassName($_);visible=[TestWindow]::Visible($_)} })
@@ -485,7 +505,7 @@ try {
  Write-View $screen
  if(!$screen.active -or $screen.winTitle -cne 'Network Twin'){throw 'Foreground application required'}
  Start-Sleep -Milliseconds 1400
- if($suite -ceq 'stock'){
+ if($suite -cin @('stock','plain-copy')){
     Wait-Label 'S4 / EXTEND'
     return
  }
