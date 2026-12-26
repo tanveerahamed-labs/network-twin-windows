@@ -713,6 +713,42 @@ mod tests {
         assert!(fence(&file, "a", false, 102).is_err());
         fence(&file, "b", false, 102).unwrap();
     }
+
+    #[test]
+    fn r4_offline_end() {
+        let window = Window {
+            start: 100,
+            end: 200,
+            sync: 95,
+            age: 20,
+        };
+        assert!(window.permits(110, 114));
+        assert!(!window.permits(110, 116));
+        assert!(!window.permits(110, 115), "R4_R75_END");
+        assert!(!window.permits(115, 115));
+        assert!(!window.permits(113, 115));
+    }
+
+    #[test]
+    fn r4_offline_control() {
+        let window = Window {
+            start: 100,
+            end: 200,
+            sync: 95,
+            age: 300,
+        };
+        assert!(window.permits(100, 199));
+        assert!(!window.permits(199, 200));
+        assert!(!window.permits(99, 101));
+        assert!(!window.permits(110, 109));
+        let short = Window { age: 20, ..window };
+        assert!(short.permits(112, 114));
+        assert!(!short.permits(114, 116));
+        let unsynced = Window { sync: 111, ..short };
+        assert!(!unsynced.permits(110, 112));
+        let disabled = Window { age: 0, ..short };
+        assert!(!disabled.permits(100, 100));
+    }
 }
 
 #[cfg(test)]

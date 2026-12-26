@@ -857,3 +857,112 @@ fn equivalence_and_candidate_checks_share_the_same_assignments() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn r4_joint_episode() -> Result<()> {
+    let mut input = example("conditional-regression")?;
+    deliver(&mut input.b);
+    for cap in [&mut input.a, &mut input.b] {
+        row(cap).member_if = Condition::When {
+            variable: "shared-group".into(),
+            equals: false,
+        };
+    }
+    let report = evaluate(&input)?;
+    let b = &report.cells[3];
+    assert_eq!((b.count_lower, b.count_upper), (1, Some(1)));
+    assert!(b.population.lower.is_empty());
+    assert_eq!(b.worlds.len(), 2);
+    assert_eq!(report.decision, Verdict::Block);
+    let failures: Vec<_> = report
+        .findings
+        .iter()
+        .filter(|f| f.verdict == Verdict::Block)
+        .map(|f| f.id.as_str())
+        .collect();
+    assert_eq!(failures, ["cohort.joint"]);
+    assert!(report.episodes.is_empty());
+
+    // The public report must carry the history even when no single member is certain.
+    let wire = serde_json::to_value(&report)?;
+    let Some(records) = wire.get("joint_episodes") else {
+        panic!("R4_R59_JOINT");
+    };
+    let records = records.as_array().unwrap();
+    assert_eq!(records.len(), 1);
+    let first = &records[0];
+    let key = first["obligation_id"].as_str().unwrap();
+    assert!(!key.is_empty());
+    assert_eq!(first["number"], 1);
+    assert_eq!(first["violations"], serde_json::to_value([&input.b.root])?);
+    assert!(first["verified_repair"].is_null());
+
+    // Row order and occurrence roots do not identify the obligation.
+    page(&mut input.b).rows.reverse();
+    let reordered = serde_json::to_value(evaluate(&input)?)?;
+    let same = reordered["joint_episodes"].as_array().unwrap();
+    assert_eq!(same.len(), 1);
+    assert_eq!(same[0]["obligation_id"], key);
+    assert_eq!(same[0]["violations"], first["violations"]);
+    let mut revised = input.clone();
+    revised.question.revision += 1;
+    let other = serde_json::to_value(evaluate(&revised)?)?;
+    let changed = other["joint_episodes"][0]["obligation_id"].as_str().unwrap();
+    assert!(!changed.is_empty() && changed != key);
+
+    let mut earlier = input.b.clone();
+    earlier.root.id = "H".into();
+    earlier.root.utc_seconds = 50;
+    let root = earlier.root.clone();
+    page(&mut earlier).root = root.clone();
+    page(&mut earlier).cut = "cut-H".into();
+    input.history.push(earlier);
+    let mut gap = input.clone();
+    page(&mut gap.a).last = false;
+    let missed = serde_json::to_value(evaluate(&gap)?)?;
+    let open = missed["joint_episodes"].as_array().unwrap();
+    assert_eq!(open.len(), 1);
+    assert_eq!(open[0]["obligation_id"], key);
+    let violations = serde_json::to_value([&root, &gap.b.root])?;
+    assert_eq!(open[0]["violations"], violations);
+    assert_eq!(open[0]["gaps"], serde_json::to_value([&gap.a.root])?);
+    assert!(open[0]["verified_repair"].is_null());
+
+    let complete = serde_json::to_value(evaluate(&input)?)?;
+    let history = complete["joint_episodes"].as_array().unwrap();
+    assert_eq!(history.len(), 2);
+    assert_eq!(history[0]["obligation_id"], key);
+    assert_eq!(history[1]["obligation_id"], key);
+    assert_eq!(history[0]["number"], 1);
+    assert_eq!(history[1]["number"], 2);
+    let repair = serde_json::to_value(&input.a.root)?;
+    assert_eq!(history[0]["verified_repair"], repair);
+    assert_eq!(history[0]["violations"], serde_json::to_value([root])?);
+    assert_eq!(history[1]["violations"], first["violations"]);
+    assert!(history[1]["verified_repair"].is_null());
+    Ok(())
+}
+
+#[test]
+fn r4_joint_control() -> Result<()> {
+    for (name, expected) in [
+        ("shared-unknown", Verdict::Clear),
+        ("conditional-regression", Verdict::Hold),
+        ("recurrence", Verdict::Block),
+    ] {
+        let report = evaluate(&example(name)?)?;
+        assert_eq!(report.decision, expected, "{name}");
+        if name == "recurrence" {
+            assert_eq!(report.episodes.len(), 2);
+            assert_eq!(report.episodes[0].subject, report.episodes[1].subject);
+            assert_eq!(report.episodes[1].number, 2);
+        } else {
+            assert!(report.episodes.is_empty());
+        }
+        let wire = serde_json::to_value(report)?;
+        if let Some(joint) = wire.get("joint_episodes") {
+            assert!(joint.as_array().unwrap().is_empty(), "{name}");
+        }
+    }
+    Ok(())
+}

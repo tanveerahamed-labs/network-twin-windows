@@ -263,3 +263,65 @@ fn crossing_a_staging_read_at_the_active_cut_charges_without_earning_the_slot() 
     assert_eq!(simulation.reads, 375_016 * 44_943 + 7_501 * 2);
     assert_eq!((simulation.free_at, simulation.after_reads), (CUT, 0));
 }
+
+#[test]
+fn r4_active_group() {
+    let mut input = example("active-crash").unwrap();
+    input.burst_slots = 6;
+    assert_eq!(input.regular_slots, 8);
+    let mut replay = Replay::new(&input);
+    replay.drive(&freeze(input.profile).unwrap());
+    let cut = replay.cut.as_ref().unwrap();
+    // Separate completion times witness the split even when all eight IDs are present.
+    let lost = &replay.covered[FIRST_LATE..FIRST_LATE + 8];
+    assert_eq!((cut.lost_acks, cut.staged, cut.suffix), (8, 8, 375_008));
+    assert!(lost[..6].iter().all(|&t| t == lost[0]));
+    assert!(lost[6..].iter().all(|&t| t == lost[6]));
+    assert!(ACTIVE <= lost[0] && lost[0] < lost[6] && lost[6] <= CUT);
+    if cut.reason.is_none() {
+        assert_eq!(cut.resolved, 8);
+        panic!("R4_R119_GROUP");
+    }
+    assert_eq!(cut.resolved, 0);
+    assert!(cut.elapsed.is_none());
+    assert_eq!((replay.after_attempts, replay.after_reads), (0, 0));
+    assert!(replay.covered[FIRST_LATE + 8..].iter().all(|&t| t == 0));
+    assert_eq!(replay.duplicates, 0);
+}
+
+#[test]
+fn r4_active_control() {
+    let mut input = example("active-crash").unwrap();
+    let frozen = freeze(input.profile).unwrap();
+    for fault in [Fault::None, Fault::LostAuthority] {
+        input.fault = fault;
+        let mut replay = Replay::new(&input);
+        replay.drive(&frozen);
+        let cut = replay.cut.as_ref().unwrap();
+        assert_eq!((cut.lost_acks, cut.staged, cut.suffix), (8, 8, 375_008));
+        assert_eq!(replay.duplicates, 0);
+        assert_eq!(replay.covered.len(), 500_000);
+        let burst = &replay.covered[FIRST_LATE..];
+        assert_eq!(burst.len(), 125_000);
+        assert!((ACTIVE..=CUT).contains(&burst[0]));
+        assert!(burst[..8].iter().all(|&t| t == burst[0]));
+        for id in FIRST_LATE..FIRST_LATE + 16 {
+            assert_eq!(replay.slot(id).released, ACTIVE);
+        }
+        assert_eq!(replay.slot(FIRST_LATE + 16).released, CUT);
+        if fault == Fault::LostAuthority {
+            assert!(cut.reason.is_some());
+            assert_eq!((cut.resolved, cut.elapsed), (0, None));
+            assert_eq!((replay.after_attempts, replay.after_reads), (0, 0));
+            assert!(burst[8..].iter().all(|&t| t == 0));
+        } else {
+            assert!(cut.reason.is_none());
+            assert_eq!((cut.resolved, cut.elapsed), (8, Some(45 * S)));
+            assert_eq!(replay.after_attempts, 124_992);
+            assert_eq!(replay.attempts, 500_008);
+            assert!(burst[8..].iter().all(|&t| t > CUT));
+            assert!(burst[8..16].iter().all(|&t| t == burst[8]));
+            assert!(replay.covered.iter().all(|&t| t != 0));
+        }
+    }
+}

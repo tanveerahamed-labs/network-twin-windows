@@ -662,3 +662,116 @@ fn interrupted_second_restore_never_reuses_the_first_fence() -> Result<()> {
     assert_eq!(open(&s.name)?, repaired);
     Ok(())
 }
+
+// Seed a real, covered manual prefix without replaying the entire journal for every pair.
+fn r4_covered_room(position: u64) -> Result<Snapshot> {
+    let s = create(&id(), "manual")?;
+    let mut room = Room::load(&s.name, true)?;
+    let mut items = Vec::new();
+    for through in 0..position {
+        let action = if through.is_multiple_of(2) {
+            Operation::Takeover
+        } else {
+            Operation::Cover { through }
+        };
+        let mut command = Request::new(action);
+        command.epoch = room.history.state.epoch;
+        let (item, change) = room.history.transact(Event::Attempt { command })?;
+        assert!(change.changed);
+        items.push(item);
+    }
+    room.primary.write(0, &s.revision, &items)?;
+    room.witness.write(0, &s.revision, &items)?;
+    drop(room);
+    let current = open(&s.name)?;
+    assert_eq!((current.position, current.covered), (position, position));
+    assert_eq!(current.publications, 0);
+    Ok(current)
+}
+
+fn r4_submit(s: &Snapshot, action: Operation) -> Result<Change> {
+    let mut q = Request::new(action);
+    q.epoch = s.epoch;
+    q.generation = s.generation;
+    submit(&s.name, &s.revision, q)
+}
+
+#[test]
+fn r4_room_admission() -> Result<()> {
+    let s = r4_covered_room(508)?;
+    let stage = Operation::Stage {
+        parcel: Parcel::Orders,
+        root: Root::New,
+    };
+    let stale = Request::new(stage.clone());
+    assert_eq!(submit(&s.name, &s.revision, stale)?.code, "fenced");
+    assert_eq!(open(&s.name)?, s);
+    let decision = r4_submit(&s, stage)?;
+    assert_eq!(decision.grade, Grade::Hold);
+    if decision.changed {
+        assert_eq!(decision.code, "staged");
+        panic!("R4_FV21_ROOM");
+    }
+    assert_eq!(decision.code, "settlement-space");
+    let billing = Operation::Stage {
+        parcel: Parcel::Billing,
+        root: Root::New,
+    };
+    let other = r4_submit(&s, billing)?;
+    assert!(!other.changed);
+    assert_eq!(other.code, "settlement-space");
+    assert_eq!(open(&s.name)?, s);
+    Ok(())
+}
+
+#[test]
+fn r4_room_control() -> Result<()> {
+    // Ten positions suffice for covered publication with a marker per parcel.
+    // A separately admitted delivery needs another six, including its receipt.
+    for (start, first, second) in [
+        (502, Parcel::Orders, Parcel::Billing),
+        (496, Parcel::Billing, Parcel::Orders),
+    ] {
+        let mut s = r4_covered_room(start)?;
+        let root = Root::New;
+        let mut work = Vec::new();
+        for (parcel, through) in [(first, start + 2), (second, start + 5)] {
+            work.push(Operation::Stage { parcel, root });
+            work.push(Operation::Accept { parcel, root });
+            work.push(Operation::Cover { through });
+        }
+        work.push(Operation::Approve { root });
+        work.push(Operation::Cover { through: start + 7 });
+        work.push(Operation::Publish { parent: Root::Old });
+        work.push(Operation::Cover { through: start + 9 });
+        for op in work {
+            assert!(r4_submit(&s, op)?.changed);
+            s = open(&s.name)?;
+        }
+        assert_eq!((s.position, s.covered), (start + 10, start + 10));
+        assert_eq!((s.publications, s.starts), (1, 0));
+        assert!(s.visible.starts_with("Successor"));
+        assert_eq!(r4_submit(&s, Operation::Read { root })?.code, "visible");
+        if start == 496 {
+            for op in [
+                Operation::Claim { number: 42 },
+                Operation::Cover { through: 507 },
+                Operation::Begin { number: 42 },
+                Operation::Cover { through: 509 },
+                Operation::Acknowledge { number: 42 },
+                Operation::Cover { through: 511 },
+            ] {
+                assert!(r4_submit(&s, op)?.changed);
+                s = open(&s.name)?;
+            }
+            assert_eq!(s.starts, 1);
+            assert_eq!(s.delivery, "Receipt confirmed");
+        }
+        assert_eq!((s.position, s.covered), (512, 512));
+        let receipt = r4_submit(&s, Operation::Receipt { parcel: first })?;
+        assert_eq!(receipt.code, "prior-receipt");
+        assert!(!receipt.changed);
+        assert_eq!(open(&s.name)?, s);
+    }
+    Ok(())
+}
