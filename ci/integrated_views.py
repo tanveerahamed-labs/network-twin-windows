@@ -106,6 +106,20 @@ def check_pointer(rows):
     sizes=[s.split("/")[0]for s in frames]
     require(sizes[0]==sizes[2]==sizes[3] and sizes[1]!=sizes[0] and len(set((frames[0],frames[1],frames[3])))==3
             and frames[3]!=frames[2],"Unconfirmed frame change after resize and navigation")
+    placement=[(n,v) for n,v in enumerate(rows) if v["status"]=="placement"]
+    require([v["step"]for _,v in placement]==["initial","minimize","restore","normal","resize","maximize"]
+            and placement[0][0]<labels[0][0]<placement[1][0] and
+            placement[4][0]<labels[1][0]<placement[5][0]<i,"Missing state transition")
+    states=[v for _,v in placement]
+    restored=states[2]["zoomed"]
+    require([v["command"] for v in states]==[0,6,9,int(restored),0,3] and
+            [v["placement"] for v in states]==[3,2,3 if restored else 1,1,1,3] and
+            all(v["posted"] and v["stable"]>=2 and v["iconic"]==(n==1) and
+                (n==1 or v["visible"] and v["zoomed"]==(v["placement"]==3)) and
+                (n in (1,2) or v["foreground"]) for n,v in enumerate(states)),
+            "Unconfirmed window placement or foreground")
+    require(states[0]["client"]==states[5]["client"]==sizes[0] and states[3]["client"]!=states[4]["client"]==sizes[1] and
+            target["hit"]=="target","Interaction outside verified surface")
 
 
 def observe(suite,folder,libs=None,case=None):

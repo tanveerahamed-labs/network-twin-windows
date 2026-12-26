@@ -59,9 +59,27 @@ public static class TestWindow {
   [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(System.Drawing.Point at);
   [DllImport("user32.dll")] static extern bool GetCursorPos(out System.Drawing.Point at);
   [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
+  [StructLayout(LayoutKind.Sequential)] struct Placement {
+    public uint length,flags,showCmd;
+    public int minX,minY,maxX,maxY;
+    public Rect normal;
+  }
+  [DllImport("user32.dll")] static extern bool GetWindowPlacement(IntPtr h,ref Placement place);
+  public static int[] Geometry(IntPtr h,int pid){
+    uint owner;
+    GetWindowThreadProcessId(h,out owner);
+    var place=new Placement{length=(uint)Marshal.SizeOf(typeof(Placement))};
+    Rect client;
+    if(owner!=pid || !GetWindowPlacement(h,ref place) || !GetClientRect(h,out client))return new int[]{-1,0,0};
+    return new int[]{(int)place.showCmd,client.r,client.b};
+  }
   public static bool SizeTestWindow(IntPtr h,int pid){
-    if(FindApp(pid)!=h || GetForegroundWindow()!=h || Title(h)!="Network Twin" || IsIconic(h))return false;
-    return MoveWindow(h,12,10,990,689,true);
+    if(FindApp(pid)!=h || GetForegroundWindow()!=h || Title(h)!="Network Twin" ||
+       IsIconic(h) || IsZoomed(h) || Geometry(h,pid)[0]!=1)return false;
+    Rect old;
+    if(!GetWindowRect(h,out old))return false;
+    bool same=old.r-old.x==990 && old.b-old.y==689;
+    return MoveWindow(h,12,10,same?1000:990,same?699:689,true);
   }
   // A posted mouse message does not establish the pointer location used by
   // the application. Operate only on the live, owned, maximized test surface.
@@ -555,32 +573,94 @@ function Get-ScaleTarget {
     }
     return @([int]$b.X,[int]$b.Y,[int]$b.Width,[int]$b.Height)
 }
-function Test-SurfaceLifecycle {
-    Wait-Label 'S4 / EXTEND'
-    $initial=[TestWindow]::Frame($window)
-    $null=[TestWindow]::ShowWindowAsync($window,6)
-    $limit=[datetime]::UtcNow.AddSeconds(6)
-    while(![TestWindow]::IsIconic($window) -and [datetime]::UtcNow -lt $limit){Start-Sleep -Milliseconds 120}
-    if(![TestWindow]::IsIconic($window)){throw 'Minimize not confirmed'}
-    $null=[TestWindow]::ShowWindowAsync($window,9)
-    Start-Sleep -Milliseconds 800
-    $null=[TestWindow]::SetForegroundWindow($window)
-    Start-Sleep -Milliseconds 500
-    if(![TestWindow]::SizeTestWindow($window,$proc.Id)){throw 'Owned surface did not resize'}
-    Start-Sleep -Milliseconds 1050
-    Wait-Label 'S4 / EXTEND'
-    $small=[TestWindow]::Frame($window)
-    if($initial.Split('/')[0] -ceq $small.Split('/')[0]){throw 'Resize not observed'}
-    $null=[TestWindow]::ShowWindowAsync($window,3)
-    $phase='maximize'
+function Wait-SurfaceState([string]$Step,[int]$Command,[string]$InitialSize='') {
+    if($proc.HasExited -or [TestWindow]::Geometry($window,$proc.Id)[0] -lt 0){throw 'Owned window required'}
+    $posted=$true
+    if($Command -ne 0){$posted=[TestWindow]::ShowWindowAsync($window,$Command)}
+    $limit=[datetime]::UtcNow.AddSeconds(10)
+    $samples=0
+    $previous=''
+    do{
+        Start-Sleep -Milliseconds 220
+        $g=[TestWindow]::Geometry($window,$proc.Id)
+        $iconic=[TestWindow]::IsIconic($window)
+        $zoomed=[TestWindow]::IsZoomed($window)
+        $active=([TestWindow]::GetForegroundWindow() -eq $window)
+        $visible=[TestWindow]::Visible($window)
+        $size=('{0}x{1}' -f $g[1],$g[2])
+        $shown=($visible -and !$iconic -and $g[1] -gt 0 -and $g[2] -gt 0)
+        $normal=($shown -and !$zoomed -and $g[0] -eq 1)
+        $maximized=($shown -and $zoomed -and $g[0] -eq 3)
+        $ok=switch -CaseSensitive ($Step){
+            'initial'   {$maximized -and $active}
+            'minimize'  {$iconic -and $g[0] -eq 2}
+            'restore'   {$normal -or $maximized}
+            'normal'    {$normal -and $active}
+            'resize'    {$normal -and $active -and $size -cne $InitialSize}
+            'maximize'  {$maximized -and $active -and $size -ceq $InitialSize}
+            default     {throw 'Unknown surface step'}
+        }
+        $stamp=('{0}/{1}/{2}/{3}/{4}' -f $g[0],$size,$active,$iconic,$zoomed)
+        if(!$ok){$samples=0}elseif($stamp -ceq $previous){$samples++}else{$samples=1}
+        $previous=$stamp
+    }while($samples -lt 2 -and [datetime]::UtcNow -lt $limit)
+    $record=[ordered]@{status='placement';step=$Step;command=$Command;posted=$posted;placement=$g[0]
+        client=$size;visible=$visible;foreground=$active;iconic=$iconic;zoomed=$zoomed;stable=$samples}
+    Write-View $record
+    if(!$posted -or $samples -lt 2){throw 'Window state not confirmed'}
+    return $record
+}
+function Test-ScalePoint([System.Windows.Point]$At) {
     try{
-        $limit=[datetime]::UtcNow.AddSeconds(10)
-        do{
-            Start-Sleep -Milliseconds 250
-            $full=[TestWindow]::Frame($window)
-            $ready=([TestWindow]::IsZoomed($window) -and $full.Split('/')[0] -ceq $initial.Split('/')[0])
-        }while(!$ready -and [datetime]::UtcNow -lt $limit)
+        $hit=[Windows.Automation.AutomationElement]::FromPoint($At)
+        for($i=0;$i -lt 4 -and $null -ne $hit;$i++){
+            $v=$hit.Current
+            if($v.ProcessId -ne $proc.Id){return 'other-process'}
+            if($v.ControlType.ProgrammaticName -ceq 'ControlType.Button'){
+                if($v.IsEnabled -and !$v.IsOffscreen -and (([string]$v.Name -replace '\s+',' ').Trim()) -ceq 'S5 Scale'){
+                    return 'target'
+                }
+                return 'wrong-button'
+            }
+            $hit=[Windows.Automation.TreeWalker]::RawViewWalker.GetParent($hit)
+        }
+        return 'no-button'
+    }catch [Windows.Automation.ElementNotAvailableException]{
+        return 'redraw'
+    }
+}
+function Test-SurfaceLifecycle {
+    $phase='initial'
+    try{
+        $start=Wait-SurfaceState 'initial' 0
+        Wait-Label 'S4 / EXTEND'
+        $initial=[TestWindow]::Frame($window)
+        if($start.client -cne $initial.Split('/')[0]){throw 'Initial client mismatch'}
+        $phase='minimize'
+        $null=Wait-SurfaceState 'minimize' 6
+        $phase='restore'
+        $awake=Wait-SurfaceState 'restore' 9
+        # Restoring a minimized maximized window can leave it maximized.
+        # MoveWindow is not a substitute for first entering normal state.
+        $phase='normal'
+        $null=[TestWindow]::SetForegroundWindow($window)
+        $normalize=if($awake.zoomed){1}else{0}
+        $prior=Wait-SurfaceState 'normal' $normalize
+        $phase='resize'
+        if(![TestWindow]::SizeTestWindow($window,$proc.Id)){throw 'Owned surface did not resize'}
+        $resized=Wait-SurfaceState 'resize' 0 $start.client
+        Start-Sleep -Milliseconds 700
+        Wait-Label 'S4 / EXTEND'
+        $small=[TestWindow]::Frame($window)
+        if($prior.client -ceq $resized.client -or $initial.Split('/')[0] -ceq $small.Split('/')[0] -or
+           $resized.client -cne $small.Split('/')[0]){
+            throw 'Resize not observed'
+        }
+        $phase='maximize'
+        $again=Wait-SurfaceState 'maximize' 3 $start.client
+        $ready=($again.zoomed -and $again.client -ceq $start.client)
         if(!$ready){throw 'Maximize not confirmed'}
+        Start-Sleep -Milliseconds 850
         $phase='target'
         # Bring a clipped link into view without activating it. The only
         # activation below is a single primary mouse down/up pair.
@@ -606,28 +686,25 @@ function Test-SurfaceLifecycle {
         $phase='hit'
         $after=@(Get-ScaleTarget)
         $point=[System.Windows.Point]::new($x,$y)
-        $hit=[Windows.Automation.AutomationElement]::FromPoint($point)
-        $onButton=$false
-        for($i=0;$i -lt 4 -and $null -ne $hit;$i++){
-            $v=$hit.Current
-            if($v.ProcessId -ne $proc.Id){break}
-            if($v.ControlType.ProgrammaticName -ceq 'ControlType.Button'){
-                $onButton=($v.IsEnabled -and !$v.IsOffscreen -and
-                           (([string]$v.Name -replace '\s+',' ').Trim()) -ceq 'S5 Scale')
-                break
-            }
-            $hit=[Windows.Automation.TreeWalker]::RawViewWalker.GetParent($hit)
-        }
+        $limit=[datetime]::UtcNow.AddSeconds(4)
+        do{
+            $hitState=Test-ScalePoint $point
+            if($hitState -ceq 'target' -or $hitState -cin @('other-process','wrong-button')){break}
+            Start-Sleep -Milliseconds 240
+        }while([datetime]::UtcNow -lt $limit)
+        $onButton=($hitState -ceq 'target')
         $onSurface=[TestWindow]::CursorOnStudy($window,$proc.Id,$x,$y)
-        $stable=(($rect -join ',') -ceq ($after -join ','))
+        $nowRect=@(Get-ScaleTarget)
+        $stable=(($rect -join ',') -ceq ($after -join ',') -and ($rect -join ',') -ceq ($nowRect -join ','))
         $hover=@([TestWindow]::StudyFill($window,$proc.Id,$sample,$y))
         $from=Get-RouteState
         $beforeClick=[TestWindow]::Frame($window)
         Write-View ([ordered]@{status='pointer-ready';target='S5 Scale';rect=$rect;point=@($x,$y);stable=$stable
-           maximized=$ready;owned=$onSurface;button=$onButton;rest=$baseFill;hover=$hover;before=$from;surface=$beforeClick})
+           maximized=$ready;owned=$onSurface;button=$onButton;hit=$hitState;rest=$baseFill;hover=$hover;before=$from;surface=$beforeClick})
         if(!$stable -or !$onSurface -or !$onButton -or !$from.extend -or $from.scale -or
             $beforeClick.Split('/')[0] -cne $initial.Split('/')[0]){throw 'Pointer target not established'}
         $phase='click'
+        if((Test-ScalePoint $point) -cne 'target'){throw 'Pointer target changed'}
         $sent=[TestWindow]::ClickStudy($window,$proc.Id,$x,$y)
         Write-View ([ordered]@{status='pointer';method='SendInput';sent=$sent})
         if($sent -ne 2){throw 'Incomplete mouse action'}
