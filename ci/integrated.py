@@ -64,7 +64,7 @@ def consent(lane, env, event):
     require(lane in ("windows", "portable") and all(env.get(k) == v for k, v in wanted.items()),
             "Expected a fresh owner dispatch on main")
     repo, actor = event["repository"], event["sender"]
-    allowed = ("all", "windows", "reproduce") if lane == "windows" else ("all", "portable")
+    allowed = ("all", "windows", "reproduce", "r4-baseline") if lane == "windows" else ("all", "portable")
     require(repo["id"] == 1509603043 and repo["full_name"] == REPO and
             repo["fork"] is False and repo["private"] is False and repo["visibility"] == "public"
             and repo["default_branch"] == "main" and actor["id"] == 150244631
@@ -94,7 +94,9 @@ def clean_env():
 def prepare(lane):
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
     consent(lane, os.environ, event)
-    reproduce = event["inputs"]["lane"] == "reproduce"
+    requested = event["inputs"]["lane"]
+    reproduce = requested == "reproduce"
+    baseline = requested == "r4-baseline"
     require(sys.version_info >= (3, 11), "Python 3.11 required")
     q.control = Path(__file__).resolve().parents[1]
     q.stage = "S5"
@@ -121,29 +123,37 @@ def prepare(lane):
     require(git("history","log","-1","--format=%H %T %P",HEAD)==f"{HEAD} {TREE} {PARENT}",
             "Different source history")
     check_parent(git)
+    if baseline:
+        import r4_baseline
+        q.spec.update(r4_baseline.profile(git, PINS, os.environ["GITHUB_SHA"]))
     if not reproduce:
-        current=REPAIR["head"]
+        current=q.spec["head"]
         require(git("repair-tip","rev-parse","refs/remotes/origin/repair/S1-S5")==current,"Repair ref changed")
         require(git("repair-history","log","-1","--format=%H %T %P",current)==
-                f'{current} {REPAIR["tree"]} {REPAIR["parent"]}',"Incorrect repair source")
+                f'{current} {q.spec["tree"]} {q.spec["parent"]}',"Incorrect repair source")
         git("test-lineage","merge-base","--is-ancestor",TESTS_ONLY["head"],current)
         require(not git("no-merges","rev-list","--merges",HEAD+".."+current),"Unexpected source merge")
-        require(REPAIR["replay_lock_sha256"]==REPLAY_LOCK,"Replay inputs changed")
+        require(q.spec["replay_lock_sha256"]==REPLAY_LOCK,"Replay inputs changed")
     require(not git("control-clean","status","--porcelain","--untracked-files=all"),"Modified control")
     report("RUN",lane=lane,control=os.environ["GITHUB_SHA"],source=q.spec["head"],tree=q.spec["tree"],
-           parent=HEAD if reproduce else REPAIR["parent"],job=os.environ["GITHUB_RUN_ID"])
+           parent=HEAD if reproduce else q.spec["parent"],job=os.environ["GITHUB_RUN_ID"])
     if windows:
         for path in ("C:/NetworkTwin", "C:/NetworkTwin/Private","C:/NetworkTwin/Private/S5",
                      "C:/NetworkTwin/Private/S5/sessions","C:/NetworkTwin/Private/S5/pilots"):
             fresh(Path(path))
         q.environment.update(LIBRARY_PATH=r"C:\Windows\System32")
-        q.prepare()
-        if reproduce:
-            # The application code is still from the parent. Use its public build epoch.
-            epoch=git("base-epoch","show","-s","--format=%ct",HEAD)
+        if baseline:
+            q.prepare_inputs()
+            r4_baseline.verify_insertions(q.source)
+        else:
+            q.prepare()
+        if reproduce or baseline:
+            # Test-only trees use the corresponding unmodified producer's epoch.
+            producer=HEAD if reproduce else q.spec["parent"]
+            epoch=git("base-epoch","show","-s","--format=%ct",producer)
             require(epoch.isdigit() and 0<int(epoch)<2**32,"Invalid source epoch")
             q.environment["SOURCE_DATE_EPOCH"]=epoch
-            report("RECIPE",epoch=int(epoch),stage=q.stage,root=q.root.name,commit=HEAD)
+            report("RECIPE",epoch=int(epoch),stage=q.stage,root=q.root.name,commit=producer)
         else:
             q.set_build_time()
         stable_imports.apply(q)
@@ -179,7 +189,7 @@ def prepare(lane):
             require(pins.setdefault(name,unit["checksum"])==unit["checksum"],"Inconsistent lock")
     require(archives and all(pins.get(f.name)==sha(f) for f in archives),"Unmatched package bytes")
     report("INPUTS",archives=len(archives),root_lock=q.spec["lock_sha256"],replay_lock=REPLAY_LOCK)
-    return reproduce
+    return requested
 
 
 def listed(exe,extra):
@@ -344,7 +354,11 @@ def paired_actions(context):
 
 
 def main(lane):
-    if prepare(lane):
+    requested = prepare(lane)
+    if requested == "r4-baseline":
+        import r4_baseline
+        return r4_baseline.diagnose(q, OFFLINE)
+    if requested == "reproduce":
         from pre_fix import reproduce
         return reproduce(package, OFFLINE, REPLAY)
     issues=[]

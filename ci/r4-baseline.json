@@ -1,0 +1,92 @@
+{
+  "base": {
+    "files": 882,
+    "head": "1b6abece1e051ec0fc25eac12027a79b1121ebcb",
+    "lock_sha256": "bd3d0f7f231c940e52fb0f76e551b940629ce3e5d45233f31234d19568f9dd4f",
+    "parent": "d9b7f5f5b12a4bca18d1e05486f421c4a6b30fdc",
+    "replay_lock_sha256": "0b652c8fa7825e76163874329d20f97b6c19bee42b4e3fb4d0ff1c857d22054b",
+    "source_sha256": "ef084e67ac69b9e168838da6d060ec9b8b866070d8021e233bea4553d299b1db",
+    "tree": "e02031b4f01c809a7f27578d061e7aee301a7985"
+  },
+  "cases": [
+    {
+      "addition": "0d828145c9210141cedfc28199653bdd2eb815b44d302ea0c7b34181389b32bf",
+      "column": 9,
+      "green": "cohorts::tests::r4_joint_control",
+      "inserted": 4306,
+      "line": 889,
+      "marker": "R4_R59_JOINT",
+      "offset": 31111,
+      "original": "5d653e954dc8eaad4f06ff57f6b6d53a19763dea118cc556f620434d614c0a9e",
+      "package": "twin-compare",
+      "path": "crates/twin-compare/src/cohorts/tests.rs",
+      "red": "cohorts::tests::r4_joint_episode",
+      "updated": "39dd202e1ecfce451ddf907c5dbb6f93f0a9c2c02a46476f400e016730a6bbce"
+    },
+    {
+      "addition": "bc3686ba6c9f7863d4e6d3a6e85fcc11eb22b9296f917b7e0143f79ca2aaaa2d",
+      "column": 9,
+      "green": "training::tests::r4_offline_control",
+      "inserted": 1094,
+      "line": 727,
+      "marker": "R4_R75_END",
+      "offset": 23694,
+      "original": "055cb3c4b7b545d1b39b8cafa91fbeb7c8bbe0812f312994ba63b85d4bddedeb",
+      "package": "twin-runtime",
+      "path": "crates/twin-runtime/src/training.rs",
+      "red": "training::tests::r4_offline_end",
+      "updated": "be0ee5b077071adbffc2785741d053348e5a489ee82d0a0cb853ebf3f16656ac"
+    },
+    {
+      "addition": "c9018bc54efd0740e757ecdef1b92bc5b1b2e306f2f1dc9841ddfacd10ca97d0",
+      "column": 9,
+      "green": "service::tests::r4_room_control",
+      "inserted": 4193,
+      "line": 713,
+      "marker": "R4_FV21_ROOM",
+      "offset": 23605,
+      "original": "6e0bc57d31d616b47205f3bf069a788fa73ede14872829e3a6d0e14bf575e025",
+      "package": "twin-scale",
+      "path": "crates/twin-scale/src/service/tests.rs",
+      "red": "service::tests::r4_room_admission",
+      "updated": "baa2d2d0b0deb70e6bac604584468a64a7ae7dcfea15fa199fe17fe7f1cc8230"
+    },
+    {
+      "addition": "7fe6f195ace85accc091d0d1b18e2a06572ba671f985de46e0aa1dc78790d223",
+      "column": 9,
+      "green": "ingest::simulation::tests::r4_active_control",
+      "inserted": 2674,
+      "line": 283,
+      "marker": "R4_R119_GROUP",
+      "offset": 10236,
+      "original": "50766663d43cd5a80e720f6f0e60e476ce860f68d244e17bc587259190cd1151",
+      "package": "twin-scale",
+      "path": "crates/twin-scale/src/ingest/tests.rs",
+      "red": "ingest::simulation::tests::r4_active_group",
+      "updated": "6532b2b2ea98759c8bcbd7d96d8b26d97fba75f5c2610d4308e311ac81992fd0"
+    }
+  ],
+  "profile": {
+    "files": 882,
+    "head": "5240a5d3167a351d0c0d8c586ca1a9f9e50b8ca1",
+    "lock_sha256": "bd3d0f7f231c940e52fb0f76e551b940629ce3e5d45233f31234d19568f9dd4f",
+    "parent": "1b6abece1e051ec0fc25eac12027a79b1121ebcb",
+    "replay_lock_sha256": "0b652c8fa7825e76163874329d20f97b6c19bee42b4e3fb4d0ff1c857d22054b",
+    "source_sha256": "5d8a31ff784b3443dab55ad9329d1da6101f7f7d849df43b153ce68615f40655",
+    "tree": "2df16bc47991082742419ba166c5bdda0868eb2e"
+  },
+  "rosters": {
+    "twin_compare": {
+      "count": 377,
+      "sha256": "2653325afe6872db19b4d3998780399befa0a25320d4d86dea825018101428e3"
+    },
+    "twin_runtime": {
+      "count": 103,
+      "sha256": "5815bf44fc0a1165001ae436685ca57693c3395540b990dfb28e3f58f004e5cb"
+    },
+    "twin_scale": {
+      "count": 153,
+      "sha256": "978b0afc0f5b87f4a0ed8d3feb09b1cc04ab63e6ea2ad8f709fb86b5fbf3423d"
+    }
+  }
+}

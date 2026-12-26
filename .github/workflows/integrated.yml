@@ -1,5 +1,5 @@
 name: Integrated S1-S5 checks
-run-name: ${{ inputs.lane == 'reproduce' && 'S1-S5 pre-fix tests at f447e870' || 'Integrated S1-S5 at 1b6abece' }} / ${{ inputs.lane }}
+run-name: ${{ inputs.lane == 'r4-baseline' && 'R4 diagnostic only at 5240a5d3' || inputs.lane == 'reproduce' && 'S1-S5 pre-fix tests at f447e870' || 'Integrated S1-S5 at 1b6abece' }} / ${{ inputs.lane }}
 'on':
   workflow_dispatch:
     inputs:
@@ -7,7 +7,7 @@ run-name: ${{ inputs.lane == 'reproduce' && 'S1-S5 pre-fix tests at f447e870' ||
         description: Verification scope on the pinned public source
         required: true
         type: choice
-        options: [all, windows, portable, reproduce]
+        options: [all, windows, portable, reproduce, r4-baseline]
         default: all
 permissions:
   contents: read
@@ -27,7 +27,7 @@ jobs:
       github.actor == 'Tanveerahamed-Dev' &&
       github.triggering_actor == 'Tanveerahamed-Dev' &&
       github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
-      (inputs.lane == 'all' || inputs.lane == 'windows' || inputs.lane == 'reproduce')
+      (inputs.lane == 'all' || inputs.lane == 'windows' || inputs.lane == 'reproduce' || inputs.lane == 'r4-baseline')
     runs-on: windows-2025
     timeout-minutes: 115
     steps:

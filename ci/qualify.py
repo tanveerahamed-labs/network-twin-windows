@@ -135,7 +135,7 @@ def verify_sources(phase):
            inventory=spec["source_sha256"], lock=spec["lock_sha256"])
 
 
-def prepare():
+def prepare_inputs():
     global compiler_sha
     fresh(root/"cargo")
     fresh(root/"rust")
@@ -167,6 +167,10 @@ def prepare():
     crates = list((root/"cargo"/"registry"/"cache").glob("*/*.crate"))
     require(crates and all(registry.get(p.name)==sha(p) for p in crates), "Crate identity mismatch")
     report("LOCKED", resolved=len(registry), archives_checked=len(crates))
+
+
+def prepare():
+    prepare_inputs()
     command("format","cargo","fmt","--all","--","--check")
 
 
