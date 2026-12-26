@@ -503,4 +503,6 @@ def exercise(pair,restored,gate):
     cases={}
     for name in ("warehouse","population","policy"):
         cases[name]=gate("decision-"+name,lambda:run_group(name,restored,call))
+    gate("population-floor",lambda:run_group("population",restored,call,additional=True))
+    gate("policy-same-field",lambda:run_group("policy",restored,call,additional=True))
     gate("desktop-inspection",lambda: windows_views(pair,gate,cases))

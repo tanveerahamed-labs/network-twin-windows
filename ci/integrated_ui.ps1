@@ -55,22 +55,64 @@ public static class TestWindow {
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] static extern bool MoveWindow(IntPtr h,int x,int y,int width,int height,bool repaint);
   [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr h,ref System.Drawing.Point p);
-  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h,uint msg,IntPtr w,IntPtr l);
+  [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(System.Drawing.Point at);
+  [DllImport("user32.dll")] static extern bool GetCursorPos(out System.Drawing.Point at);
+  [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
   public static bool SizeTestWindow(IntPtr h,int pid){
     if(FindApp(pid)!=h || GetForegroundWindow()!=h || Title(h)!="Network Twin" || IsIconic(h))return false;
     return MoveWindow(h,12,10,990,689,true);
   }
-  public static bool ClickStudy(IntPtr h,int pid,int x,int y){
-    if(FindApp(pid)!=h || GetForegroundWindow()!=h || Title(h)!="Network Twin" || IsIconic(h))return false;
+  // A posted mouse message does not establish the pointer location used by
+  // the application. Operate only on the live, owned, maximized test surface.
+  static bool Target(IntPtr h,int pid,int x,int y){
+    if(IntPtr.Size!=8 || FindApp(pid)!=h || GetForegroundWindow()!=h || Title(h)!="Network Twin" ||
+       IsIconic(h) || !IsZoomed(h) || System.Windows.Forms.SystemInformation.MouseButtonsSwapped ||
+       System.Windows.Forms.Control.MouseButtons!=System.Windows.Forms.MouseButtons.None)return false;
     var p=new System.Drawing.Point(x,y);
     Rect bounds;
-    if(!ScreenToClient(h,ref p) || !GetClientRect(h,out bounds) || p.X<0 || p.Y<0 || p.X>=bounds.r || p.Y>=bounds.b)return false;
-    IntPtr at=(IntPtr)((p.Y<<16)|p.X);
-    if(!PostMessage(h,0x0200,IntPtr.Zero,at))return false;
-    System.Threading.Thread.Sleep(250);
-    if(GetForegroundWindow()!=h || FindApp(pid)!=h || !PostMessage(h,0x0201,(IntPtr)1,at))return false;
-    System.Threading.Thread.Sleep(150);
-    return PostMessage(h,0x0202,IntPtr.Zero,at);
+    return System.Windows.Forms.SystemInformation.VirtualScreen.Contains(p) && WindowFromPoint(p)==h &&
+           ScreenToClient(h,ref p) && GetClientRect(h,out bounds) && p.X>=0 && p.Y>=0 && p.X<bounds.r && p.Y<bounds.b;
+  }
+  static System.Drawing.Point original,placed;
+  static bool moved;
+  public static bool MoveToStudy(IntPtr h,int pid,int x,int y){
+    if(moved || !Target(h,pid,x,y) || !GetCursorPos(out original))return false;
+    placed=new System.Drawing.Point(x,y);
+    moved=SetCursorPos(x,y);
+    return moved;
+  }
+  public static bool RestorePointer(IntPtr h,int pid){
+    if(!moved)return true;
+    if(!CursorOnStudy(h,pid,placed.X,placed.Y) || !SetCursorPos(original.X,original.Y))return false;
+    moved=false;
+    System.Drawing.Point now;
+    return GetCursorPos(out now) && now==original;
+  }
+  public static bool CursorOnStudy(IntPtr h,int pid,int x,int y){
+    System.Drawing.Point actual;
+    return Target(h,pid,x,y) && GetCursorPos(out actual) && actual.X==x && actual.Y==y;
+  }
+  public static uint ClickStudy(IntPtr h,int pid,int x,int y){
+    if(!CursorOnStudy(h,pid,x,y))return 0;
+    Input[] pair={new Input{type=0,mouseFlags=2},new Input{type=0,mouseFlags=4}};
+    uint sent=SendInput(2,pair,40);
+    // A partial action fails the gate. Release a lone press before leaving
+    // this disposable test surface, without ever repeating the activation.
+    if(sent==1 && GetForegroundWindow()==h && FindApp(pid)==h)
+        SendInput(1,new Input[]{pair[1]},40);
+    return sent;
+  }
+  public static int[] StudyFill(IntPtr h,int pid,int x,int y){
+    if(!Target(h,pid,x,y))return new int[0];
+    using(var image=new System.Drawing.Bitmap(5,5)){
+      using(var g=System.Drawing.Graphics.FromImage(image))g.CopyFromScreen(x-2,y-2,0,0,image.Size);
+      int red=0,green=0,blue=0;
+      for(int i=0;i<5;++i)for(int j=0;j<5;++j){
+        var c=image.GetPixel(i,j);red+=c.R;green+=c.G;blue+=c.B;
+      }
+      return new int[]{red/25,green/25,blue/25};
+    }
   }
   [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
   [DllImport("winmm.dll")] public static extern uint waveOutGetNumDevs();
@@ -196,6 +238,7 @@ public static class TestWindow {
     [FieldOffset(8)] public ushort key;
     [FieldOffset(10)] public ushort scan;
     [FieldOffset(12)] public uint flags;
+    [FieldOffset(20)] public uint mouseFlags;
   }
   [DllImport("user32.dll",SetLastError=true)] static extern uint SendInput(uint n,Input[] events,int size);
   public static bool Press(IntPtr h, int pid, int key,int mod){
@@ -489,6 +532,29 @@ function Test-Record {
     }while([datetime]::UtcNow -lt $until)
     Write-View ([ordered]@{status='record';digests=@($values|Sort-Object -Unique)})
 }
+function Get-RouteState {
+    $s4=$false
+    $s5=$false
+    foreach($el in @(Get-StudyItems)){
+        try{
+            $row=$el.Current
+            if($row.ProcessId -ne $proc.Id){continue}
+            $text=([string]$row.Name -replace '\s+',' ').Trim()
+            if($text -ceq 'S4 / EXTEND'){$s4=$true}
+            if($text -ceq 'S5 / SCALE'){$s5=$true}
+        }catch [Windows.Automation.ElementNotAvailableException]{}
+    }
+    return [ordered]@{extend=$s4;scale=$s5}
+}
+function Get-ScaleTarget {
+    $button=Get-StudyButton 'S5 Scale'
+    $v=$button.Current
+    $b=$v.BoundingRectangle
+    if($v.ProcessId -ne $proc.Id -or !$v.IsEnabled -or $v.IsOffscreen -or $b.Width -lt 15 -or $b.Height -lt 10){
+        throw 'Missing pointer target'
+    }
+    return @([int]$b.X,[int]$b.Y,[int]$b.Width,[int]$b.Height)
+}
 function Test-SurfaceLifecycle {
     Wait-Label 'S4 / EXTEND'
     $initial=[TestWindow]::Frame($window)
@@ -506,17 +572,95 @@ function Test-SurfaceLifecycle {
     $small=[TestWindow]::Frame($window)
     if($initial.Split('/')[0] -ceq $small.Split('/')[0]){throw 'Resize not observed'}
     $null=[TestWindow]::ShowWindowAsync($window,3)
-    Start-Sleep -Milliseconds 850
-    $button=Get-StudyButton 'S5 Scale'
-    $bounds=$button.Current.BoundingRectangle
-    if($button.Current.IsOffscreen -or $bounds.Width -lt 15 -or $bounds.Height -lt 10){throw 'Missing pointer target'}
-    if(![TestWindow]::ClickStudy($window,$proc.Id,[int]($bounds.X+$bounds.Width/2),[int]($bounds.Y+$bounds.Height/2))){
-        throw 'Pointer messages unavailable'
+    $phase='maximize'
+    try{
+        $limit=[datetime]::UtcNow.AddSeconds(10)
+        do{
+            Start-Sleep -Milliseconds 250
+            $full=[TestWindow]::Frame($window)
+            $ready=([TestWindow]::IsZoomed($window) -and $full.Split('/')[0] -ceq $initial.Split('/')[0])
+        }while(!$ready -and [datetime]::UtcNow -lt $limit)
+        if(!$ready){throw 'Maximize not confirmed'}
+        $phase='target'
+        # Bring a clipped link into view without activating it. The only
+        # activation below is a single primary mouse down/up pair.
+        $button=Get-StudyButton 'S5 Scale'
+        $button.SetFocus()
+        Start-Sleep -Milliseconds 850
+        $limit=[datetime]::UtcNow.AddSeconds(6)
+        $rect=@(Get-ScaleTarget)
+        do{
+            Start-Sleep -Milliseconds 350
+            $second=@(Get-ScaleTarget)
+            $settled=($rect.Count -eq 4 -and ($rect -join ',') -ceq ($second -join ','))
+            $rect=$second
+        }while(!$settled -and [datetime]::UtcNow -lt $limit)
+        if(!$settled){throw 'Moving pointer target'}
+        $x=[int]($rect[0]+$rect[2]/2)
+        $y=[int]($rect[1]+$rect[3]/2)
+        $sample=[int]($rect[0]+$rect[2]*0.75)
+        $baseFill=@([TestWindow]::StudyFill($window,$proc.Id,$sample,$y))
+        $phase='move'
+        if(![TestWindow]::MoveToStudy($window,$proc.Id,$x,$y)){throw 'Target not on the test surface'}
+        Start-Sleep -Milliseconds 450
+        $phase='hit'
+        $after=@(Get-ScaleTarget)
+        $point=[System.Windows.Point]::new($x,$y)
+        $hit=[Windows.Automation.AutomationElement]::FromPoint($point)
+        $onButton=$false
+        for($i=0;$i -lt 4 -and $null -ne $hit;$i++){
+            $v=$hit.Current
+            if($v.ProcessId -ne $proc.Id){break}
+            if($v.ControlType.ProgrammaticName -ceq 'ControlType.Button'){
+                $onButton=($v.IsEnabled -and !$v.IsOffscreen -and
+                           (([string]$v.Name -replace '\s+',' ').Trim()) -ceq 'S5 Scale')
+                break
+            }
+            $hit=[Windows.Automation.TreeWalker]::RawViewWalker.GetParent($hit)
+        }
+        $onSurface=[TestWindow]::CursorOnStudy($window,$proc.Id,$x,$y)
+        $stable=(($rect -join ',') -ceq ($after -join ','))
+        $hover=@([TestWindow]::StudyFill($window,$proc.Id,$sample,$y))
+        $from=Get-RouteState
+        $beforeClick=[TestWindow]::Frame($window)
+        Write-View ([ordered]@{status='pointer-ready';target='S5 Scale';rect=$rect;point=@($x,$y);stable=$stable
+           maximized=$ready;owned=$onSurface;button=$onButton;rest=$baseFill;hover=$hover;before=$from;surface=$beforeClick})
+        if(!$stable -or !$onSurface -or !$onButton -or !$from.extend -or $from.scale -or
+            $beforeClick.Split('/')[0] -cne $initial.Split('/')[0]){throw 'Pointer target not established'}
+        $phase='click'
+        $sent=[TestWindow]::ClickStudy($window,$proc.Id,$x,$y)
+        Write-View ([ordered]@{status='pointer';method='SendInput';sent=$sent})
+        if($sent -ne 2){throw 'Incomplete mouse action'}
+        $phase='route'
+        Wait-Label 'S5 / SCALE'
+        # The accessibility tree can change before the compositor displays
+        # the first post-resize frame. Wait for both on this one activation.
+        $limit=[datetime]::UtcNow.AddSeconds(6)
+        do{
+            Start-Sleep -Milliseconds 250
+            $to=Get-RouteState
+            $last=[TestWindow]::Frame($window)
+            $changed=(!$to.extend -and $to.scale -and $last -cne $initial -and $last -cne $beforeClick -and
+                $last.Split('/')[0] -ceq $initial.Split('/')[0])
+        }while(!$changed -and [datetime]::UtcNow -lt $limit)
+        if(!$changed){throw 'Surface unchanged'}
+        Write-View ([ordered]@{status='lifecycle';first=$initial;resized=$small;frame=$last;minimized=$true;route='S5 Scale';after=$to})
+    }catch{
+        Write-View ([ordered]@{status='lifecycle-error';phase=$phase;line=$_.InvocationInfo.ScriptLineNumber})
+        if($phase -ceq 'route'){
+            try{
+                $current=Get-RouteState
+                Write-View ([ordered]@{status='route-error';route=$current;surface=[TestWindow]::Frame($window)})
+            }catch{
+                Write-View ([ordered]@{status='route-error';route='unavailable'})
+            }
+        }
+        throw
+    }finally{
+        $restored=[TestWindow]::RestorePointer($window,$proc.Id)
+        Write-View ([ordered]@{status='pointer-restore';ok=$restored})
     }
-    Wait-Label 'S5 / SCALE'
-    $last=[TestWindow]::Frame($window)
-    if($last -ceq $initial){throw 'Surface unchanged'}
-    Write-View ([ordered]@{status='lifecycle';first=$initial;resized=$small;frame=$last;minimized=$true;route='S5 Scale'})
+    if(!$restored){throw 'Pointer restoration not confirmed'}
 }
 
 function Test-DecisionReview {

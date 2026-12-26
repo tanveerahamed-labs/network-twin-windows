@@ -22,7 +22,7 @@ def seed(folder,name,args):
     return data
 
 
-def variations(family,where):
+def variations(family,where,additional=False):
     if family=="warehouse":
         original=seed(where,"compare",["explain","compare","--case","narrow"])
         for shared,a,b,reverse in product(BITS,repeat=4):
@@ -40,7 +40,8 @@ def variations(family,where):
             yield doc,dict(shared=shared,a=a,b=b,reverse=reverse),("hold" if wins else "block")
     elif family=="population":
         original=seed(where,"cohorts",["review","cohorts","--case","baseline"])
-        for count,minimum,reverse in product(range(1,5),range(2,5),BITS):
+        sizes,thresholds=(range(1,4),(1,)) if additional else (range(1,5),range(2,5))
+        for count,minimum,reverse in product(sizes,thresholds,BITS):
             doc=deepcopy(original)
             inp=doc["evidence"]["input"]
             inp["question"]["minimum"]=minimum
@@ -59,6 +60,8 @@ def variations(family,where):
         original=seed(where,"platform",["extend","platform","--case","separate-paths"])
         for field in ("route_policy","interface_security"):
             for a,b,fallback,reverse in product(BITS,repeat=4):
+                if additional and (field!="route_policy" or fallback):
+                    continue
                 doc=deepcopy(original)
                 entries=doc["input"]["study"]["cloud"]["observations"]
                 require(len(entries)==2,"Unexpected path example")
@@ -66,13 +69,16 @@ def variations(family,where):
                 other.update(id="corroborating-device")
                 entries[0][field]=a
                 other[field]=b
-                entries[1]["interface_security"]=fallback
+                entries[1]["route_policy" if additional else "interface_security"]=fallback
                 entries.append(other)
                 if reverse:
                     entries.reverse()
                 outcomes={x and fallback for x in (a,b)}
                 grade="hold" if len(outcomes)>1 else ("clear" if True in outcomes else "block")
-                yield doc,dict(field=field,a=a,b=b,fallback=fallback,reverse=reverse),grade
+                options=dict(field=field,a=a,b=b,fallback=fallback,reverse=reverse)
+                if additional:
+                    options["fallback_field"]="route_policy"
+                yield doc,options,grade
     else:
         raise ValueError("Unknown exercise family")
 
@@ -123,12 +129,14 @@ def inspect(family,fields,value):
     return assessment["decision"],dict(lane=lane,disputed=conflict)
 
 
-def run_group(family,restored,invoke):
+def run_group(family,restored,invoke,additional=False):
     require(restored and sha(restored/"twin.exe")==sha(q.binary),"No restored application")
-    folder=fresh(q.trial/("examples-"+family))
+    folder=fresh(q.trial/(("boundary-" if additional else "examples-")+family))
     reader=restored/"twin.exe"
-    cases=list(variations(family,folder))
-    require(len(cases)=={"warehouse":16,"population":24,"policy":32}[family],"Unexpected population")
+    cases=list(variations(family,folder,additional))
+    planned={"population":6,"policy":8} if additional else {"warehouse":16,"population":24,"policy":32}
+    require(len(cases)==planned[family],"Unexpected population")
+    marker="BOUNDARY" if additional else "DECISION"
     errors=[]
     verified=Counter()
     ui=None
@@ -157,7 +165,7 @@ def run_group(family,restored,invoke):
             identity=(snapshot["question.json"] if family=="warehouse" else
                       opened["revision"] if family=="population" else opened["source"])
             require(re.fullmatch("[a-f0-9]{64}",identity),"Missing review identity")
-            report("DECISION",family=family,index=index,fields=fields,expected=expected,observed=actual,
+            report(marker,family=family,index=index,fields=fields,expected=expected,observed=actual,
                    input=digest(body),output=digest(out),reopened=digest(again),identity=identity,details=details)
             require(expected==actual,"Unexpected "+family+" verdict")
             verified[actual]+=1
@@ -169,7 +177,11 @@ def run_group(family,restored,invoke):
                         input=digest(body),index=index)
         except Exception as exc:
             errors.append(index)
-            report("DECISION_ERROR",family=family,index=index,reason=str(exc)[:180])
-    report("DECISION_TOTAL",family=family,completed=sum(verified.values()),counts=dict(verified),failures=errors)
-    require(not errors and ui is not None,"Incomplete regression family "+family)
+            report(marker+"_ERROR",family=family,index=index,reason=str(exc)[:180])
+    report(marker+"_TOTAL",family=family,completed=sum(verified.values()),counts=dict(verified),failures=errors)
+    require(not errors and sum(verified.values())==planned[family],"Incomplete regression family "+family)
+    if additional:
+        require(verified==({"clear":6} if family=="population" else {"block":8}),"Boundary outcomes changed")
+    else:
+        require(ui is not None,"Missing desktop case "+family)
     return ui

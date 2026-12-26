@@ -78,6 +78,36 @@ def copy_for_view(pair,stage):
     return stage,libs,expected
 
 
+def check_pointer(rows):
+    def event(tag):
+        values=[(i,v)for i,v in enumerate(rows)if v["status"]==tag]
+        require(len(values)==1,"Expected exactly one "+tag)
+        return values[0]
+    i,target=event("pointer-ready")
+    j,press=event("pointer")
+    k,cycle=event("lifecycle")
+    end,restore=event("pointer-restore")
+    labels=[(n,v["text"])for n,v in enumerate(rows)if v["status"]=="label"]
+    require([name for _,name in labels]==["S4 / EXTEND","S4 / EXTEND","S5 / SCALE"]
+            and labels[1][0]<i<j<labels[2][0]<k<end and restore["ok"] is True
+            and not any(v["status"]=="lifecycle-error"for v in rows),
+            "Wrong maximize or launch sequence")
+    require(all(target[x] is True for x in ("maximized","stable","owned","button")) and
+            target["target"]==cycle["route"]=="S5 Scale" and target["before"]==dict(extend=True,scale=False)
+            and cycle["after"]==dict(extend=False,scale=True) and cycle["minimized"] is True,
+            "S4 to S5 transition not established")
+    left,top,width,height=target["rect"]
+    x,y=target["point"]
+    require(width>=15 and height>=10 and x==round(left+width/2) and y==round(top+height/2)
+            and press["method"]=="SendInput" and press["sent"]==2,"Unconfirmed mouse activation")
+    frames=[cycle["first"],cycle["resized"],target["surface"],cycle["frame"]]
+    require(all(re.fullmatch(r"\d+x\d+/\d+x\d+/\d+/[0-9a-f]{64}",s) and int(s.split("/")[2])>=32
+                for s in frames),"Missing lifecycle surface")
+    sizes=[s.split("/")[0]for s in frames]
+    require(sizes[0]==sizes[2]==sizes[3] and sizes[1]!=sizes[0] and len(set((frames[0],frames[1],frames[3])))==3
+            and frames[3]!=frames[2],"Unconfirmed frame change after resize and navigation")
+
+
 def observe(suite,folder,libs=None,case=None):
     mode=suite if suite in ("stock","plain-copy") else ("software" if libs else "native")
     require((libs is not None)==(mode=="software"),"Invalid renderer selection")
@@ -142,6 +172,7 @@ def observe(suite,folder,libs=None,case=None):
         return
     require(len(select("finished"))==1 and select("finished")[0]["foreground"],"Incomplete window review")
     if suite=="timing":
+        check_pointer(rows)
         lifecycle=select("lifecycle")
         require(len(lifecycle)==1 and lifecycle[0]["minimized"] and lifecycle[0]["route"]=="S5 Scale"
                 and len(set(frames))>=3,"Surface lifecycle incomplete")
