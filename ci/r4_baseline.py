@@ -70,6 +70,51 @@ def verify_insertions(source):
         require(marker in line and len(line) - len(line.lstrip()) + 1 == c["column"], "assertion site")
 
 
+def local_path(value):
+    """Accept only absolute paths. Normalize a verbatim local drive before comparison."""
+    require(isinstance(value, str) and value and value.isascii() and "\0" not in value, "invalid path")
+    if value.startswith("\\\\?\\"):
+        require(re.match(r"[A-Za-z]:\\", value[4:]) and "/" not in value, "non-local verbatim path")
+        value = value[4:]
+    parts = value.replace("\\", "/").split("/")
+    require(all(part and part not in (".", "..") and not part.endswith((" ", "."))
+                and ":" not in part for part in parts[1:]), "ambiguous path")
+    path = Path(value)
+    require(path.is_absolute() and (not path.drive or re.fullmatch(r"[A-Za-z]:", path.drive)),
+            "non-local or relative path")
+    return path
+
+
+def harness(item, unit, target):
+    # Native 'cargo test --lib', no --target. Cargo must nominate the same
+    # single executable in both fields of this exact library artifact.
+    exe = local_path(item["executable"])
+    if exe.parent != target / "debug" / "deps":
+        if exe.parent == target / "x86_64-pc-windows-gnu" / "debug" / "deps":
+            raise InvalidEvidence(f"{unit}: unexpected explicit GNU target")
+        reason = "wrong profile or directory" if exe.is_relative_to(target) else "outside target"
+        raise InvalidEvidence(f"{unit}: {reason}")
+    require(exe.suffix.lower() == ".exe", f"{unit}: executable extension")
+    files = item.get("filenames")
+    require(isinstance(files, list) and all(isinstance(f, str) for f in files), f"{unit}: output list")
+    binaries = [local_path(f) for f in files if f.lower().endswith(".exe")]
+    require(binaries == [exe], f"{unit}: executable and output list disagree")
+    # Compare the Cargo package and Rust library spellings under Windows case rules.
+    stem, separator, token = exe.stem.lower().rpartition("-")
+    if not separator or stem not in (unit, unit.replace("_", "-")):
+        prefix = exe.stem.lower().replace("-", "_").startswith(unit)
+        raise InvalidEvidence(f"{unit}: executable stem, prefix={prefix}, length={len(exe.stem)}")
+    require(re.fullmatch(r"[0-9a-f]+", token), f"{unit}: executable hash, length={len(token)}")
+    try:
+        present = exe.is_file()
+        resolved = exe.resolve(strict=True) if present else None
+    except (OSError, ValueError, RuntimeError):
+        raise InvalidEvidence(f"{unit}: executable resolution") from None
+    require(present, f"{unit}: missing executable")
+    require(resolved == exe, f"{unit}: noncanonical executable")
+    return exe
+
+
 def artifacts(text, source, target):
     """Bind Cargo's executable records to the three actual library manifests."""
     def unique_fields(pairs):
@@ -92,14 +137,20 @@ def artifacts(text, source, target):
         unit = item["target"]["name"].replace("-", "_")
         require(unit in ROSTERS and unit not in result and item["target"]["kind"] == ["lib"],
                 "unexpected or repeated test harness")
-        crate = source / "crates" / unit.replace("_", "-")
-        require(Path(item["manifest_path"]).resolve(strict=True) == crate / "Cargo.toml"
-                and Path(item["target"]["src_path"]).resolve(strict=True) == crate / "src/lib.rs",
-                "wrong library source")
-        exe = Path(item["executable"])
-        require(exe.is_file() and exe.resolve(strict=True) == exe and exe.parent == target / "debug/deps"
-                and re.fullmatch(re.escape(unit) + r"-[0-9a-f]+\.exe", exe.name)
-                and exe not in result.values(), "unbound executable")
+        package = unit.replace("_", "-")
+        crate = source / "crates" / package
+        # These workspace packages have distinct path identities in Cargo's JSON.
+        origin, _, version = item.get("package_id", "").partition("#")
+        locked = "0.5.0-local.2" if unit == "twin_compare" else "0.6.0-local.1"
+        require(origin.lower() == ("path+" + crate.as_uri()).lower()
+                and version in (locked, package + "@" + locked), f"{unit}: wrong package")
+        require(local_path(item["manifest_path"]) == crate / "Cargo.toml"
+                and local_path(item["target"]["src_path"]) == crate / "src/lib.rs",
+                f"{unit}: wrong library source")
+        for path in (crate / "Cargo.toml", crate / "src/lib.rs"):
+            require(path.resolve(strict=True) == path, f"{unit}: noncanonical library source")
+        exe = harness(item, unit, target)
+        require(exe not in result.values(), f"{unit}: reused executable")
         result[unit] = exe
     require(result.keys() == ROSTERS.keys(), "missing harness")
     return result
@@ -149,9 +200,12 @@ def classify(case, role, total, source, result):
             and body[-2:] == ["failures:", "    " + name], "unbound failure report")
     panic = re.fullmatch(r"thread '" + re.escape(name) + r"'(?: \(\d+\))? panicked at (.+):", body[2])
     require(panic, "wrong panic origin")
-    where = panic.group(1).replace("\\", "/")
-    location = f'{case["path"]}:{case["line"]}:{case["column"]}'
-    require(where in (location, source.as_posix() + "/" + location), "wrong assertion site")
+    where = panic.group(1)
+    coordinates = f':{case["line"]}:{case["column"]}'
+    require(where.endswith(coordinates), "wrong assertion coordinates")
+    filename = where[:-len(coordinates)]
+    if filename.replace("\\", "/") != case["path"]:
+        require(local_path(filename) == source / case["path"], "wrong assertion site")
     require(body[3] == case["marker"] and text.count(case["marker"]) == 1, "wrong assertion marker")
     if len(body) == 7:
         require(body[4] == "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace",
@@ -260,8 +314,9 @@ def diagnose(q, offline):
         require(len(results) == 8 and results == expected, "R4 expectations not met")
         require(all(q.sha(exe) == fingerprint for exe, fingerprint, _ in bound.values()),
                 "final harness drift")
-    except Exception:
-        q.report("R4_INCOMPLETE", stage=stage, product_pass=False)
+    except Exception as error:
+        reason = str(error) if isinstance(error, InvalidEvidence) else "execution error"
+        q.report("R4_INCOMPLETE", stage=stage, product_pass=False, reason=reason[:96])
         raise
     finally:
         try:
