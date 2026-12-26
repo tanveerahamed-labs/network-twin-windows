@@ -76,7 +76,7 @@ fn read_json(path: &Path) -> Result<Vec<u8>> {
     input::read_pinned(&dir.open_file(&name)?, case::BOUND)
 }
 pub fn write_json<T: Serialize>(path: &Path, item: &T) -> Result<()> {
-    let (dir, name) = input::safe_file_location(path)?;
+    let (dir, name) = input::output_location(path)?;
     ensure!(name.ends_with(".json"), "select a new .json path");
     let data = serde_json::to_vec_pretty(item)?;
     ensure!(data.len() <= case::BOUND, "document too large");
@@ -197,7 +197,7 @@ impl Review {
             "output too large for local review"
         );
         let manifest = serde_json::to_vec(&self.manifest(&answer)?)?;
-        let (parent, name) = input::safe_file_location(to)?;
+        let (parent, name) = input::output_location(to)?;
         let target = parent.path.join(name);
         ensure!(!target.try_exists()?, "use a new review directory");
         let stage = parent.path.join(format!(
@@ -277,4 +277,19 @@ impl Review {
         let records = parse(&read_json(path)?, twin_explain::OBS_PROTOCOL, cancel)?;
         assessment::examine(&self.output, &records)
     }
+}
+
+#[test]
+fn saved_scale_refuses_explanation_before_staging() -> Result<()> {
+    let stop = AtomicBool::new(false);
+    let document = Document::example(Study::Flow, "separate-sockets")?;
+    let settings = Settings::default();
+    let review = Review {
+        raw: Arc::new(serde_json::to_vec(&document)?),
+        output: Arc::new(case::evaluate(&document, settings, &stop)?),
+        document: Arc::new(document),
+        selection: settings.only,
+        budget: settings.options.budget,
+    };
+    crate::scale_io::tests::refuses_saved_scale(|dir| review.save(&dir.join("review"), &stop))
 }

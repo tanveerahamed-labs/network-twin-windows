@@ -364,6 +364,7 @@ mod tests {
             let (tx, rx) = mpsc::sync_channel(1);
             let view = Workspace {
                 started: true,
+                to_scale: false,
                 current: None,
                 previous: None,
                 pending: Some(Task {

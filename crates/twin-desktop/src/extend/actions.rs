@@ -17,6 +17,7 @@ const WITHDRAW: &str = "Withdraw H…";
 const W_ONLY: &str = "W only · keep other realms";
 const ALL_REALMS: &str = "All realms · include Z";
 const BACK: &str = "S3   Compare";
+const SCALE: &str = "S5   Scale";
 
 struct Desktop {
     ctx: Context,
@@ -121,7 +122,7 @@ impl Desktop {
                         modifiers: Modifiers::NONE,
                     },
                 ],
-                !pressed && label == BACK,
+                !pressed && matches!(label, BACK | SCALE),
             );
         }
     }
@@ -206,6 +207,31 @@ fn label_center(shape: &Shape, label: &str) -> Option<Pos2> {
         Shape::Vec(shapes) => shapes.iter().find_map(|s| label_center(s, label)),
         _ => None,
     }
+}
+
+#[test]
+fn scale_route_is_distinct_from_compare_and_preserves_the_review() {
+    let mut desktop = Desktop::open();
+    let first = desktop.current();
+    desktop.click(SCALE);
+    assert!(desktop.work.take_scale());
+    assert!(!desktop.work.take_scale());
+    assert!(Arc::ptr_eq(&first, &desktop.current()));
+
+    let chord = Modifiers::COMMAND | Modifiers::CTRL | Modifiers::SHIFT;
+    let keys = [true, false].map(|pressed| Event::Key {
+        key: Key::Num5,
+        physical_key: Some(Key::Num5),
+        pressed,
+        repeat: false,
+        modifiers: chord,
+    });
+    desktop.pass(Modifiers::NONE, keys.into(), true);
+    assert!(desktop.work.take_scale());
+    assert!(desktop.work.pending.is_none());
+    desktop.click(BACK);
+    assert!(!desktop.work.take_scale());
+    assert!(Arc::ptr_eq(&first, &desktop.current()));
 }
 
 #[test]

@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "xtask"]
-default-members = ["crates/twin-extend", "crates/twin-compare", "crates/twin-explain", "crates/twin-channel", "crates/twin-core", "crates/twin-reader", "crates/twin-runtime", "crates/twin-cli", "crates/twin-worker", "xtask"]
+default-members = ["crates/twin-scale", "crates/twin-extend", "crates/twin-compare", "crates/twin-explain", "crates/twin-channel", "crates/twin-core", "crates/twin-reader", "crates/twin-runtime", "crates/twin-cli", "crates/twin-worker", "xtask"]
 
 [workspace.package]
 version = "0.5.0-local.2"
@@ -10,6 +10,7 @@ rust-version = "1.88"
 publish = false
 
 [workspace.dependencies]
+twin-scale = { path = "crates/twin-scale" }
 twin-extend = { path = "crates/twin-extend" }
 twin-compare = { path = "crates/twin-compare" }
 twin-explain = { path = "crates/twin-explain" }
@@ -39,6 +40,9 @@ codegen-units = 4
 
 # Use optimized interpreter and data paths in local exercises. Keep the
 # desktop debug build and limit compile-time CPU use independently.
+[profile.dev.package.twin-scale]
+opt-level = 1
+
 [profile.dev.package.wasmi]
 opt-level = 3
 codegen-units = 4

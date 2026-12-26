@@ -230,6 +230,51 @@ pub(crate) fn safe_file_location(path: &Path) -> Result<(Dir, String)> {
     let dir = Dir::open(p.parent().context("missing parent")?)?;
     Ok((dir, name.to_owned()))
 }
+
+pub(crate) fn regular(dir: &Dir, name: &str) -> Result<bool> {
+    match dir.path.join(name).symlink_metadata() {
+        Ok(meta) => Ok(meta.is_file()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// S5 rooms and pilot drills accept no unrelated entries. Check the pinned
+/// parent before creating a file, directory, draft or SQLite sidecar. Only
+/// probe metadata, since a live writer can hold room.lock exclusively.
+pub(crate) fn outside_scale(dir: &Dir) -> Result<()> {
+    if !regular(dir, "room.lock")? {
+        return Ok(());
+    }
+    // Keep lock-only slots protected during recovery. A copied store may
+    // have a different directory name but still contain a known member.
+    let canonical = dir.path.canonicalize()?;
+    let slot = canonical
+        .file_name()
+        .and_then(|s| s.to_str())
+        .is_some_and(|s| {
+            let name = s.to_ascii_lowercase();
+            name.starts_with("room-") || name.starts_with("trial-")
+        });
+    ensure!(
+        !slot
+            && !regular(dir, "identity.json")?
+            && !regular(dir, "pilot.sqlite3")?
+            && !regular(dir, "catalog.sqlite3")?
+            && !regular(dir, "observer.sqlite3")?,
+        "choose a destination outside a stored S5 exercise"
+    );
+    Ok(())
+}
+
+/// Keep the checked parent pinned for the entire write. Readers continue
+/// to use safe_file_location without any output-only inventory checks.
+pub(crate) fn output_location(path: &Path) -> Result<(Dir, String)> {
+    let (parent, leaf) = safe_file_location(path)?;
+    outside_scale(&parent)?;
+    Ok((parent, leaf))
+}
+
 /// Canonicalize the validated parent of a proposed fresh output. The leaf
 /// does not exist yet. Relative and absolute spellings must use one slot.
 pub fn planned_output_key(path: &Path) -> Result<String> {

@@ -14,7 +14,7 @@ use std::{
 use twin_core::{reason::Mode, *};
 static SERIAL: AtomicU64 = AtomicU64::new(1);
 #[cfg(windows)]
-const WORK: &str = r"C:\NetworkTwin\Private\S4\G1\attempts";
+const WORK: &str = r"C:\NetworkTwin\Private\S5\attempts";
 fn attempt_directory() -> Result<Dir> {
     #[cfg(windows)]
     {
@@ -187,7 +187,7 @@ impl Intake {
         Self::begin_at(&next("intake")?, files)
     }
     fn begin_at(path: &std::path::Path, files: &Sources) -> Result<Self> {
-        let (dir, name) = input::safe_file_location(path)?;
+        let (dir, name) = input::output_location(path)?;
         let mut roles = Vec::new();
         let mut staged = vec![];
         for (&role, data) in files {
@@ -234,7 +234,7 @@ pub fn conversation(
     cancel: &std::sync::atomic::AtomicBool,
 ) -> Result<reason::Conversation> {
     let path = next("conversation")?;
-    let (dir, name) = input::safe_file_location(&path)?;
+    let (dir, name) = input::output_location(&path)?;
     let mut f = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -265,6 +265,14 @@ pub fn conversation(
             Err(e.context("Q2 incomplete"))
         }
     }
+}
+
+#[test]
+fn saved_scale_refuses_intake_before_archiving_any_role() -> Result<()> {
+    let files = exercise::example(10)?;
+    crate::scale_io::tests::refuses_saved_scale(|dir| {
+        Intake::begin_at(&dir.join("intake.jsonl"), &files)
+    })
 }
 
 #[cfg(test)]

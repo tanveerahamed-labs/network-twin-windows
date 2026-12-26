@@ -69,6 +69,7 @@ impl Applied {
 
 pub(super) struct Workspace {
     started: bool,
+    to_scale: bool,
     current: Option<Applied>,
     // A transformation has no side effects. Retain its immediate input so the
     // operator can restore the original focus without reading from disk.
@@ -112,6 +113,7 @@ impl Workspace {
     pub(super) fn new() -> Self {
         Self {
             started: false,
+            to_scale: false,
             current: None,
             previous: None,
             pending: None,
@@ -190,6 +192,9 @@ impl Workspace {
         None
     }
 
+    pub(super) fn take_scale(&mut self) -> bool {
+        std::mem::take(&mut self.to_scale)
+    }
     pub(super) fn show(&mut self, ctx: &egui::Context) -> bool {
         if !self.started {
             self.started = true;
@@ -208,10 +213,13 @@ impl Workspace {
             .as_ref()
             .map(|item| item.review.report().kind.clone());
         let study = kind.as_deref().unwrap_or(nav::STUDIES[0]);
+        let scale_key = self.pending.is_none()
+            && !Popup::is_any_open(ctx)
+            && shortcut(ctx, Modifiers::COMMAND | Modifiers::SHIFT, Key::Num5);
         let mut request = self.hotkeys(ctx, study);
         let ready = self.pending.is_none();
         let compact = ctx.screen_rect().width() < 1150.;
-        let back = SidePanel::left("s4-studies")
+        let (back, scale_link) = SidePanel::left("s4-studies")
             .resizable(false)
             .exact_width(if compact { 207. } else { 222. })
             .show_separator_line(false)
@@ -282,7 +290,8 @@ impl Workspace {
         {
             qa.frame(ctx, self.current.as_ref());
         }
-        back && self.pending.is_none()
+        self.to_scale = (scale_key || scale_link) && self.pending.is_none();
+        (self.to_scale || back) && self.pending.is_none()
     }
 
     fn header(&self, ui: &mut Ui, kind: &str, request: &mut Option<Request>) {

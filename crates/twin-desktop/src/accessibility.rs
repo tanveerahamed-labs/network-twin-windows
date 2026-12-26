@@ -54,6 +54,10 @@ fn reserve_shortcuts(ctx: &Context) {
                     let route = matches!(
                         key,
                         Key::O
+                            | Key::E
+                            | Key::M
+                            | Key::L
+                            | Key::Enter
                             | Key::S
                             | Key::F
                             | Key::P
@@ -636,9 +640,15 @@ mod tests {
             Key::Num2,
             Key::Num3,
             Key::Num4,
+            Key::Num5,
+            Key::E,
+            Key::M,
+            Key::Enter,
         ] {
             events.extend(keypress(key, Modifiers::COMMAND));
         }
+        events.extend(keypress(Key::L, Modifiers::COMMAND | Modifiers::SHIFT));
+        events.extend(keypress(Key::Num4, Modifiers::COMMAND | Modifiers::SHIFT));
         events.extend(keypress(Key::F3, Modifiers::SHIFT));
         events.extend(keypress(Key::F3, Modifiers::NONE));
         events.push(Event::Text("xx".into()));

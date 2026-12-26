@@ -1,0 +1,19 @@
+[package]
+name = "twin-scale"
+version = "0.6.0-local.1"
+edition.workspace = true
+rust-version = "1.89"
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winapi-util = "0.1.9"
+rusqlite = {version = "=0.30.0", features = ["winsqlite3"]}
+[target.'cfg(not(windows))'.dependencies]
+rusqlite = {version = "=0.30.0", features = ["bundled"]}

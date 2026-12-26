@@ -267,7 +267,10 @@ fn headless_inspection_renders_at_both_desktop_sizes() {
                                 .inner_margin(Margin::symmetric(13, 17)),
                         )
                         .show(ctx, |ui| {
-                            assert!(!nav::rail(ui, Some("journey"), true, &mut request));
+                            assert_eq!(
+                                nav::rail(ui, Some("journey"), true, &mut request),
+                                (false, false)
+                            );
                         });
                     CentralPanel::default()
                         .frame(Frame::new().inner_margin(20))

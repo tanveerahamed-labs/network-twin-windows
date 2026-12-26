@@ -25,7 +25,7 @@ fn ready(stop: &AtomicBool) -> Result<()> {
 fn installed() -> Result<&'static str> {
     option_env!("TWIN_EXTEND_PIN").context("use xtask to pair the Extend reader")
 }
-fn load(file: &Path, extensions: &[&str], max: usize) -> Result<Vec<u8>> {
+pub(crate) fn load(file: &Path, extensions: &[&str], max: usize) -> Result<Vec<u8>> {
     let (dir, name) = input::safe_file_location(file)?;
     compare::outside_staging(file)?;
     compare::outside_staging(&dir.path.canonicalize()?)?;
@@ -89,7 +89,7 @@ fn outside_database_sidecars(dir: &Dir, name: &str) -> Result<()> {
     Ok(())
 }
 
-fn fresh_file(target: &Path, data: &[u8], stop: &AtomicBool) -> Result<()> {
+pub(crate) fn fresh_file(target: &Path, data: &[u8], stop: &AtomicBool) -> Result<()> {
     ready(stop)?;
     let (dir, n) = input::safe_file_location(target)?;
     compare::guard_output(target)?;

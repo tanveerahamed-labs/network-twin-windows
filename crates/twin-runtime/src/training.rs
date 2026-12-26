@@ -426,7 +426,7 @@ fn remember(
 ) -> Result<()> {
     use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
     const APP: i64 = 0x54433154;
-    let (dir, leaf) = input::safe_file_location(path)?;
+    let (dir, leaf) = input::output_location(path)?;
     ensure!(leaf == "training-clock.sqlite3", "reserved clock path");
     let location = dir.path.join(&leaf);
     let exists = location.try_exists()?;
@@ -640,6 +640,13 @@ mod tests {
         assert!(short.permits(110, 115));
         assert!(!short.permits(110, 116));
     }
+    #[test]
+    fn saved_scale_refuses_training_clock_before_sqlite_open() -> Result<()> {
+        crate::scale_io::tests::refuses_saved_scale(|dir| {
+            fence(&dir.join("training-clock.sqlite3"), "fixture", false, 100)
+        })
+    }
+
     #[test]
     fn observing_expiry_also_advances_the_clock() {
         let dir = crate::input::private_temp().join(format!(

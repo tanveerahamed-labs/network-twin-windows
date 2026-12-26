@@ -1,4 +1,55 @@
-# S4 Local R2 engineering notes
+# Integration checks for S5 Scale
+
+This integration starts from the S4 accessibility source and adds the S5 studies and standalone replay workspace. Keep the root build, the replay build and all earlier evidence distinct. Recheck the exact candidate whenever the source, test population or build conditions change.
+
+## Windows checks
+
+Use the pinned x64 GNU Rust toolchain and the WebAssembly target specified in `rust-toolchain.toml`. Supply the matching GNU assembler and import tools, the Windows system SQLite library, a populated dependency cache and a working Windows AppContainer. Use a fresh `CARGO_TARGET_DIR` outside the checkout on C for this build. Choose separate local temporary storage. The commands below do not install prerequisites.
+
+The prepared Windows application uses private directories under `C:\NetworkTwin\Private\S5`. The intake journal requires `attempts`. Session and pilot exercises require `sessions` and `pilots` respectively. Keep those folders and their records out of version control. Do not substitute a temporary shared directory. Linux checks for the earlier S4 branch are diagnostic only. Persistent cross-process Scale rooms and pilots are scoped to Windows.
+
+From the checkout root, run the integrated checks with locked dependencies.
+
+~~~powershell
+cargo fmt --all -- --check
+cargo run --locked --offline -p xtask -- lint
+cargo run --locked --offline -p xtask -- build
+cargo run --locked --offline -p xtask -- test
+~~~
+
+Use the matching staged executables and WebAssembly modules produced by `xtask`. Exercise both navigation directions between S4 and S5, the older routes and the finder. Confirm the local input, exported report and reopened result refer to the same review. Keep native interaction checks distinct from headless layout tests.
+
+## Separate replay workspace
+
+These additional commands check TwinReplay from the same checkout. Provide the local SQLite import library through the build environment. Keep the controlled launcher and its inputs outside this source tree.
+
+~~~powershell
+cargo fmt --manifest-path qualification/Cargo.toml --all -- --check
+cargo clippy --manifest-path qualification/Cargo.toml --locked --offline --release --all-targets -- -D warnings
+cargo test --manifest-path qualification/Cargo.toml --locked --offline --release
+~~~
+
+Do not use study scores, worker unit tests or GitHub job timing as a substitute for an independently registered workload evaluation.
+
+## What to verify
+
+Section numbers in the study notes identify design references. Each study describes its own public, synthetic input and calculation. Private acceptance data and grading instructions are excluded.
+
+| Boundary | Independent test | Limit |
+|---|---|---|
+| Study intake | Compare each built-in case with its file, report and input-relative witnesses. Include misbound, repeated-key and oversized documents. | Public examples use artificial evidence only. |
+| Procedure | Compare permission refusals byte for byte. Verify a missing step stays open, a valid replacement reopens the right step, and saved evidence has the right version. | Role and clock labels exercise the policy model. No external identity provider. |
+| Team | Compare step-by-step positions against an independent ledger. Test a racing revision, lease expiry, late observer, lost acknowledgment and missing witness. Reopen after interruption on either side of commit. | This machine holds both SQLite databases. Correlated rollback, machine loss and power-fail behavior require separate evidence. |
+| Service evidence | Verify two old and two new partitions against the independent cards. Exercise every page and cursor. A current reader must have a matching grant, receipt and exact root. Several readers may pin the same revision while the writer waits for a fresh attempt. | The settled teaching fixture contains 28 reference rows. No live forwarding inference. |
+| Transfer and retention | Cancel before and after settlement. Track both capacity buckets, lost replies, active pins, restoration fences and missing history. | Only the declared finite training vocabulary. |
+| Load | Compare integer event schedules, rolling boundaries and exact identities. Count and check all actual receipt descriptors in a second implementation after releasing the writer. | Queues and workload clocks are modeled. The compact ledger records IDs and declared weights. No 52 GB replay, full 30-day history or network service benchmark. |
+| Desktop | Exercise controls at both supported layouts, collect actual windows, reopen training rooms and run earlier workspaces. | Instrumented capture is a separate build. Use the ordinary app to work. |
+
+The sections below describe historical builds and their original paths. They do not set the acceptance status of this branch.
+
+---
+
+# Historical S4 Local R2 engineering notes
 
 R2 is based on the first verified S4 source inventory, identified by S4-PARENT-SOURCE.sha256. The original S4 added a Rust study library, an offline WebAssembly module and a native workspace to the verified S3 Local R6 inventory. S3 remains available as a separately identified baseline. Installed examples, both module files, the worker, desktop and CLI form one set. A new Extend reader has its own hash and cannot replace the Orders module.
 

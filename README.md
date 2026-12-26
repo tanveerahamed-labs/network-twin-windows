@@ -1,4 +1,32 @@
-# Network Twin · S4 Local R2
+# Network Twin for Windows
+
+This branch integrates S5 Scale with the S4 accessibility candidate and the earlier S1–S3 workspaces. It is an engineering snapshot for offline exercises with synthetic inputs. There is no supported release or production capacity claim.
+
+## Opening Scale
+
+Start the desktop as usual to open **S4 Extend**. Choose **S5 Scale** or press **Ctrl+Shift+5**. Start directly in Scale with `NetworkTwin.exe --scale`. **Ctrl+Shift+4** returns to Extend. **F6** opens the control finder. The other launch flags and workspaces remain available.
+
+To try the command line, use the paired Windows build described in [Validation](VALIDATION.md). These commands run built-in examples without creating a saved session.
+
+~~~powershell
+.\twin.exe scale list --json
+.\twin.exe scale study team --case lost-ack --json
+.\twin.exe scale study interactive --case steady --json
+~~~
+
+Read [the Scale walkthrough](S5_START.md), [session behavior](qa/scale/room.md) and [reference notes](qa/scale/scale.md). The nine studies examine publication, procedure access, transfer, retention, capacity, ingestion, interactive service, bulk processing and successor state. They use synthetic records and modeled clocks.
+
+## Source boundaries
+
+- The root Cargo workspace includes the desktop, CLI and Scale library at 0.6.0-local.1. The earlier libraries retain their own versions. The application runs without a hosted service, GitHub access or an AI runtime.
+- The [TwinReplay workspace](qualification/Cargo.toml) contains the separate 0.6.2 replay program and its own lockfile. It requires a controlled test environment for workload execution. The desktop does not start it.
+- Private supervisors, acceptance data, timing receipts, saved cases and binaries are outside this branch. Passing source tests does not establish service performance, release approval or trust in an installed package.
+
+The notes below describe earlier versions. Their build and acceptance records apply only to their original packages.
+
+---
+
+# Historical reference · S4 Local R2
 
 Start with [S4 Extend](S4_START.md) and [current build checks](VALIDATION.md). The native Windows app and CLI run eleven deterministic studies. They use generated examples or local training files. The app contacts no devices. Only the explicitly named synthetic formats are supported.
 

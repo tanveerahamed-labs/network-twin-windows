@@ -27,6 +27,7 @@ mod job;
 #[cfg(windows)]
 #[allow(unsafe_code)]
 mod ntfs;
+pub mod scale_io;
 pub mod store;
 pub mod text_capture;
 use anyhow::{Context, Result, ensure};

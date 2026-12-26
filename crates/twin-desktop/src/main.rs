@@ -30,6 +30,9 @@ mod extend;
 mod menus;
 mod paint;
 mod plain;
+mod scale;
+#[cfg(feature = "capture")]
+mod scale_capture;
 mod tools;
 mod verified;
 #[cfg(feature = "capture")]
@@ -358,6 +361,10 @@ struct App {
     desk: explain::Desk,
     comparison: compare::Workspace,
     extension: extend::Workspace,
+    scale: scale::Workspace,
+    scaling: bool,
+    #[cfg(feature = "capture")]
+    scale_capture: Option<scale_capture::Capture>,
     extending: bool,
     plain: Option<plain::Plain>,
     page: Page,
@@ -400,6 +407,10 @@ impl App {
             desk: explain::Desk::new(),
             comparison: compare::Workspace::new(),
             extension: extend::Workspace::new(),
+            scale: scale::Workspace::new(),
+            scaling: false,
+            #[cfg(feature = "capture")]
+            scale_capture: None,
             extending: false,
             plain: None,
             page: Page::Inspect,
@@ -509,6 +520,14 @@ impl App {
                 || (cfg!(feature = "capture") && std::env::var_os("S3_VIEW").is_some())
             {
                 a.comparison.enter(&cc.egui_ctx);
+            } else if std::env::args_os().skip(1).any(|arg| arg == "--scale")
+                || (cfg!(feature = "capture") && std::env::var_os("S5_VIEW").is_some())
+            {
+                a.scaling = true;
+                #[cfg(feature = "capture")]
+                {
+                    a.scale_capture = scale_capture::Capture::select(&cc.egui_ctx, &mut a.scale);
+                }
             } else {
                 a.extending = true;
             }
@@ -2052,10 +2071,28 @@ impl eframe::App for App {
         self.poll(ctx);
         #[cfg(feature = "capture")]
         self.verify_capture_route();
+        if self.scaling {
+            if self.scale.show(ctx) {
+                self.scaling = false;
+                self.extending = true;
+                ctx.request_repaint();
+            }
+            #[cfg(feature = "capture")]
+            if let Some(qa) = &mut self.scale_capture {
+                qa.frame(ctx, &self.scale);
+            }
+            return;
+        }
+        self.scale.guard_close(ctx);
         if self.extending {
             if self.extension.show(ctx) {
                 self.extending = false;
-                self.comparison.enter(ctx);
+                if self.extension.take_scale() {
+                    self.scaling = true;
+                } else {
+                    self.comparison.enter(ctx);
+                }
+                ctx.request_repaint();
             }
             return;
         }
@@ -2308,6 +2345,7 @@ fn main() -> eframe::Result {
         "S3_VIEW",
         "S3_TOOL_VIEW",
         "S4_VIEW",
+        "S5_VIEW",
     ]
     .iter()
     .any(|key| std::env::var_os(key).is_some())
@@ -2324,6 +2362,7 @@ fn main() -> eframe::Result {
         || std::env::var_os("S3_VIEW").is_some()
         || std::env::var_os("S3_TOOL_VIEW").is_some()
         || std::env::var_os("S4_VIEW").is_some()
+        || std::env::var_os("S5_VIEW").is_some()
     {
         viewport
             .with_active(false)

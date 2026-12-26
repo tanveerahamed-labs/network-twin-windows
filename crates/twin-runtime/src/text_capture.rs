@@ -150,7 +150,7 @@ fn write_once(dir: &Dir, name: &str, bytes: &[u8]) -> Result<()> {
 /// Publish only on explicit request. A failed write leaves a non-reopenable
 /// directory. Never replace an existing archive or recursively remove a target.
 pub fn archive(capture: &Capture, to: &Path) -> Result<()> {
-    let (parent, leaf) = safe_file_location(to)?;
+    let (parent, leaf) = input::output_location(to)?;
     let target = parent.path.join(leaf);
     input::disjoint(&capture.source.path, &target)?;
     let record = capture.record()?;
@@ -207,6 +207,27 @@ mod tests {
                 .collect(),
         };
         reconcile(text, &receipt, &AtomicBool::new(false)).is_ok()
+    }
+
+    #[test]
+    fn saved_scale_refuses_text_archive_before_creating_a_folder() -> Result<()> {
+        crate::scale_io::tests::refuses_saved_scale(|dir| {
+            let source = dir.with_file_name("source");
+            fs::create_dir(&source)?;
+            let capture = Capture {
+                source: Dir::open(&source)?,
+                text: "a".into(),
+                receipt: TextReceipt {
+                    sha256: digest(b"a"),
+                    bytes: 1,
+                    lines: vec![Span { start: 0, end: 1 }],
+                },
+            };
+            let result = archive(&capture, &dir.join("archive"));
+            drop(capture);
+            fs::remove_dir(source)?;
+            result
+        })
     }
 
     #[test]

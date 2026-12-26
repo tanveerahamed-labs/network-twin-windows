@@ -348,7 +348,7 @@ impl Journal {
             let bytes = input::read_pinned(&dir.open_file(&name)?, LIMIT)?;
             header.replay_of = Some(validate(&bytes, &header, &schedule)?);
         }
-        let (dir, name) = input::safe_file_location(path)?;
+        let (dir, name) = input::output_location(path)?;
         ensure!(name.ends_with(".jsonl"), "use a fresh .jsonl attempt file");
         let mut options = OpenOptions::new();
         options.create_new(true).write(true);
@@ -636,6 +636,15 @@ mod tests {
         );
         assert!(validate(&bytes, &h, &s).is_err());
         Ok(())
+    }
+
+    #[test]
+    fn saved_scale_refuses_attempt_journal() -> Result<()> {
+        let inputs = Inputs::new();
+        let root = digest(b"immutable selection");
+        crate::scale_io::tests::refuses_saved_scale(|dir| {
+            Journal::begin(&dir.join("attempt.jsonl"), None, plan(&root, &inputs, 1, 4))
+        })
     }
 
     #[test]

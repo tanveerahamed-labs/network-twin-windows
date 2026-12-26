@@ -3,7 +3,7 @@
 pub mod lifecycle;
 pub mod tools;
 
-use crate::input::{self, Dir};
+use crate::input::{self, Dir, regular};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
@@ -137,14 +137,6 @@ fn revision_member(dir: &Dir) -> Result<bool> {
                 )?)))
 }
 
-fn regular(dir: &Dir, name: &str) -> Result<bool> {
-    match dir.path.join(name).symlink_metadata() {
-        Ok(meta) => Ok(meta.is_file()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(e.into()),
-    }
-}
-
 // Both the signed recipient and unsigned comparison reader require the
 // complete inventory. Intake has no projection, Original also has objects.
 fn transfer(dir: &Dir) -> Result<bool> {
@@ -173,6 +165,7 @@ fn outside_saved_review(dir: &Dir) -> Result<()> {
     let canonical = dir.path.canonicalize()?;
     outside_staging(&canonical)?;
     let contains = |name: &str| regular(dir, name);
+    input::outside_scale(dir)?;
     if contains("receipt.json")? {
         ensure!(
             !(contains("capture.txt")?

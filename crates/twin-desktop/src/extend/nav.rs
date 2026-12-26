@@ -39,10 +39,11 @@ pub(super) fn rail(
     current: Option<&str>,
     ready: bool,
     request: &mut Option<Request>,
-) -> bool {
+) -> (bool, bool) {
     let compact = ui.available_height() < 760.;
     let row = if compact { 32. } else { 38. };
     let mut back = false;
+    let mut scale = false;
     crate::accessibility::region(
         ScrollArea::vertical().id_salt("s4-nav").show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = if compact { 4. } else { 6. };
@@ -84,6 +85,9 @@ pub(super) fn rail(
                 back = link(ui, "back", "S3   Compare", false, row)
                     .on_hover_text("Return to Compare. This review stays open.")
                     .clicked();
+                scale = link(ui, "scale", "S5   Scale", false, row)
+                    .on_hover_text("Open Scale and recovery    Ctrl+Shift+5")
+                    .clicked();
             });
             ui.add_space((ui.available_height() - 74.).max(8.));
             Frame::new()
@@ -100,7 +104,7 @@ pub(super) fn rail(
         ui,
         "Workspaces",
     );
-    back
+    (back, scale)
 }
 
 fn link(ui: &mut Ui, kind: &str, title: &str, selected: bool, h: f32) -> Response {
@@ -164,6 +168,11 @@ fn glyph(p: &Painter, c: Pos2, kind: &str, color: Color32) {
         );
     };
     match kind {
+        "scale" => {
+            line(-7., 0., 7., 0.);
+            line(7., 0., 1., -6.);
+            line(7., 0., 1., 6.);
+        }
         "journey" => {
             dot(-6., 4., 2.25);
             dot(6., -4., 2.25);

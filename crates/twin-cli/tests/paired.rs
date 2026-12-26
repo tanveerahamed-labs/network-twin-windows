@@ -16,6 +16,8 @@ mod handovers;
 mod history;
 #[path = "paired/preservation.rs"]
 mod preservation;
+#[path = "paired/scale.rs"]
+mod scale;
 #[path = "paired/tools.rs"]
 mod tools;
 static NUMBER: AtomicU64 = AtomicU64::new(0);

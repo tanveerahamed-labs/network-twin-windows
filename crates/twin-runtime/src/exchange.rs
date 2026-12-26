@@ -141,7 +141,7 @@ fn publish(
     validate: impl FnOnce(&Path) -> Result<()>,
 ) -> Result<String> {
     let hash = digest(&entries["manifest.cbor"]);
-    let (parent, name) = input::safe_file_location(to)?;
+    let (parent, name) = input::output_location(to)?;
     let target = parent.path.join(name);
     ensure!(!target.try_exists()?, "choose a new output folder");
     let tmp = parent.path.join(format!(
@@ -268,6 +268,16 @@ pub fn protected_exchange() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn saved_scale_refuses_transfer_before_staging() -> Result<()> {
+        crate::scale_io::tests::refuses_saved_scale(|dir| {
+            let entries = Inventory::from([("manifest.cbor".to_owned(), vec![1])]);
+            publish(entries, &dir.join("transfer"), |_| {
+                panic!("staged transfer")
+            })
+        })
+    }
+
     #[test]
     fn partial_staging_removes_only_the_new_files() {
         let folder = crate::input::private_temp().join(format!(

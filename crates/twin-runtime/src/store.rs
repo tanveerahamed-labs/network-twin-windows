@@ -170,6 +170,9 @@ pub struct Entry {
 impl Catalog {
     pub fn open(path: &Path, scope: Audience, writable: bool) -> Result<Self> {
         let (dir, leaf) = input::safe_file_location(path)?;
+        if writable {
+            input::outside_scale(&dir)?;
+        }
         ensure!(
             leaf.ends_with(".sqlite3") || leaf.ends_with(".db"),
             "select a local .sqlite3 or .db catalog"
