@@ -15,6 +15,8 @@ The first queued ID for the receiving lane goes first. Its position survives rep
 
 A transfer admission reserves journal space for ordinary settlement. The primary checks a maximum-size record per remaining command. The observer accounts for reservation, observation and coverage, and charges unresolved bodies conservatively until covered. When a waiting destination has no slots, allow for one capacity change restoring both directions. New work that leaves an equal or larger settlement obligation also leaves space for one publication, a reserve and rejection, and a close and reopen. Settlement can use that margin. A `SETTLEMENT_SPACE` refusal does not create an admission. Preserve incomplete history on any storage or authority failure.
 
+For a canceled or permanently unserviceable waiter, budget only the withdrawal. A canceled live reservation needs only its abort. Earlier histories may have promised more IDs than fit. Allow for conversion only across feasible prefixes of the two queues combined, counting withdrawals against the same limit. An explicit abort or finish can proceed if room remains for a terminal command for each other obligation. This does not cancel the others. New work must still satisfy the full admission check.
+
 Progress assumes valid grants and lease times, healthy writable journals, delivery of outstanding coverage, restored capacity, and eventual service or explicit withdrawal of each queued head. These checks do not guarantee progress through unrestricted control churn, repeated interruptions or device loss. They grant no timing credit.
 
 ## Upgrading an ordered history

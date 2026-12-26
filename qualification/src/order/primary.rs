@@ -263,7 +263,7 @@ impl Primary {
         let mut check_state = self.state.clone();
         check_state.apply(cmd, a, self.log.end + 1, EMPTY, covered)?;
         if self.log.scope.profile == "transfer" {
-            let steps = check_state.transfers.settlement_steps();
+            let steps = check_state.transfers.after_command(cmd);
             let publication =
                 usize::from(steps > 0 && steps >= self.state.transfers.settlement_steps());
             self.log.require_frames(1 + steps + publication)?;

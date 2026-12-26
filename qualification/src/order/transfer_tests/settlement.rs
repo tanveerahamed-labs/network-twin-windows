@@ -247,3 +247,191 @@ fn waiting_limits_and_retired_ids_remain_bounded() -> Result<()> {
     assert!(r.state.drained(0));
     Ok(())
 }
+
+fn legacy_prefix(rows: usize, capacity_commands: usize) -> Result<(Run, String)> {
+    let mut run = Run::start(0)?;
+    let mut history = run.state.scope.genesis()?;
+    for i in 0..rows {
+        let id = format!("freight-{i}");
+        upgrade::append(&mut run, &mut history, reserve(&id, "BA"), false)?;
+        upgrade::append(&mut run, &mut history, change("abort", &id), false)?;
+    }
+    for _ in 0..capacity_commands {
+        upgrade::append(&mut run, &mut history, capacity(0), false)?;
+    }
+    Ok((run, history))
+}
+
+#[test]
+fn terminal_only_legacy_waits_fit_the_remaining_observer_journal() -> Result<()> {
+    for (rows, padding, canceled, mut free) in [(0, 2725, true, 8usize), (128, 2469, false, 11)] {
+        let (mut run, mut history) = legacy_prefix(rows, padding)?;
+        for direction in ["AB", "BA"] {
+            upgrade::append(&mut run, &mut history, queue(direction, direction), false)?;
+        }
+        if canceled {
+            upgrade::append(&mut run, &mut history, json!({"kind":"cancel"}), false)?;
+        }
+        let commands = 2 * rows + padding + 2 + usize::from(canceled);
+        assert_eq!(3 * commands + free, 8192);
+        assert_eq!(run.state.transfers.settlement_steps(), 2);
+        for (key, required) in [("AB", 6), ("BA", 3)] {
+            assert!(!run.state.drained(0));
+            run.reject(
+                change("head", "H1"),
+                if canceled {
+                    "CANCELED"
+                } else {
+                    "UNSETTLED_WORK"
+                },
+            );
+            let cmd = change("abort", key);
+            let need = observer::transfer_frames(&run.state, &cmd, &run.auth, run.tip, 0)?;
+            assert_eq!(need, required);
+            assert!(need <= free);
+            upgrade::append(&mut run, &mut history, cmd, true)?;
+            free -= 3;
+            let receipt = run
+                .state
+                .transfers
+                .query(&json!({"op":"transfer","id":key}), run.tip)?;
+            assert_eq!(receipt["transfer"]["outcome"], "withdrawn");
+            assert_eq!(receipt["transfer"]["executions"], 0);
+            assert!(
+                n(&receipt["transfer"], "queued_end")? < n(&receipt["transfer"], "terminal_end")?
+            );
+        }
+        assert!(run.state.drained(0));
+        assert_eq!(run.state.transfers.accounting(0)["transfers"], rows);
+        if canceled {
+            run.reject(change("head", "H1"), "CANCELED");
+        } else {
+            let head = change("head", "H1");
+            assert_eq!(
+                observer::transfer_frames(&run.state, &head, &run.auth, run.tip, 0)?,
+                3
+            );
+            upgrade::append(&mut run, &mut history, head, true)?;
+            free -= 3;
+        }
+        assert_eq!(free, 2);
+    }
+    Ok(())
+}
+
+#[test]
+fn two_legacy_lanes_cannot_spend_the_same_last_identity() -> Result<()> {
+    let (mut run, mut history) = legacy_prefix(127, 1)?;
+    for key in ["AB", "BA"] {
+        upgrade::append(&mut run, &mut history, queue(key, key), false)?;
+    }
+    assert_eq!(run.state.transfers.settlement_steps(), 5);
+    let mut first_withdraws = branch(&run);
+    first_withdraws.step(change("abort", "AB"))?;
+    assert_eq!(first_withdraws.state.transfers.settlement_steps(), 1);
+    first_withdraws.step(capacity(2))?;
+    first_withdraws.reject(reserve("BA", "BA"), "RESERVATION_LIMIT");
+    first_withdraws.step(change("abort", "BA"))?;
+    assert!(first_withdraws.state.drained(0));
+    run.step(capacity(1))?;
+    assert_eq!(run.state.transfers.settlement_steps(), 4);
+    run.step(reserve("BA", "BA"))?;
+    run.finish("BA")?;
+    run.reject(reserve("AB", "AB"), "RESERVATION_LIMIT");
+    run.step(change("abort", "AB"))?;
+    assert!(run.state.drained(0));
+    Ok(())
+}
+
+#[test]
+fn a_permanent_alias_blocks_only_its_fifo_prefix() -> Result<()> {
+    let (base, history) = legacy_prefix(127, 1)?;
+    for (first, second, cost) in [("j-freight-0", "next", 2), ("next", "j-freight-0", 5)] {
+        let mut run = branch(&base);
+        let mut prev = history.clone();
+        for id in [first, second] {
+            upgrade::append(&mut run, &mut prev, queue(id, "AB"), false)?;
+        }
+        assert_eq!(run.state.transfers.settlement_steps(), cost);
+        run.step(capacity(1))?;
+        run.reject(reserve(second, "AB"), "QUEUE_ORDER");
+        if first == "next" {
+            run.step(reserve(first, "AB"))?;
+            run.finish(first)?;
+        } else {
+            run.reject(reserve(first, "AB"), "IDENTITY_COLLISION");
+            run.step(change("abort", first))?;
+        }
+        run.reject(reserve(second, "AB"), "RESERVATION_LIMIT");
+        run.step(change("abort", second))?;
+        assert!(run.state.drained(0));
+    }
+    let (mut run, mut prev) = legacy_prefix(126, 1)?;
+    for (id, dir) in [
+        ("j-freight-0", "AB"),
+        ("east", "AB"),
+        ("k-freight-1", "BA"),
+        ("west", "BA"),
+    ] {
+        upgrade::append(&mut run, &mut prev, queue(id, dir), false)?;
+    }
+    assert_eq!(run.state.transfers.settlement_steps(), 7);
+    Ok(())
+}
+
+#[test]
+fn canceled_owners_need_only_abort_credit() -> Result<()> {
+    let mut run = Run::start(0)?;
+    run.step(reserve("east", "AB"))?;
+    run.step(reserve("west", "BA"))?;
+    assert_eq!(run.state.transfers.settlement_steps(), 4);
+    run.step(change("cancel_job", "east"))?;
+    assert_eq!(run.state.transfers.settlement_steps(), 3);
+    run.step(json!({"kind":"cancel"}))?;
+    assert_eq!(run.state.transfers.settlement_steps(), 2);
+    for key in ["east", "west"] {
+        run.step(change("abort", key))?;
+    }
+    assert!(run.state.drained(0));
+    Ok(())
+}
+
+#[test]
+fn explicit_retirement_does_not_require_room_for_new_work() -> Result<()> {
+    let (mut run, mut history) = legacy_prefix(0, 2726)?;
+    for key in ["early", "later"] {
+        upgrade::append(&mut run, &mut history, queue(key, "AB"), false)?;
+    }
+    let free = 8192 - 3 * 2728;
+    assert_eq!(run.state.transfers.settlement_steps(), 7);
+    let cancel = json!({"kind":"cancel"});
+    assert_eq!(
+        observer::transfer_frames(&run.state, &cancel, &run.auth, run.tip, 0)?,
+        3
+    );
+    let mut stopped = branch(&run);
+    stopped.step(cancel)?;
+    assert!(stopped.state.drained(0));
+    assert_eq!(
+        stopped.state.transfers.accounting(0)["withdrawn"],
+        json!(["early", "later"])
+    );
+    stopped.reject(change("head", "H1"), "CANCELED");
+    // Restoring capacity for a full service path cannot fit. Two explicit
+    // withdrawals still fit. Neither request silently retires the other.
+    assert!(observer::transfer_frames(&run.state, &capacity(1), &run.auth, run.tip, 0)? > free);
+    for (key, need) in [("early", 6), ("later", 3)] {
+        let abort = change("abort", key);
+        assert_eq!(
+            observer::transfer_frames(&run.state, &abort, &run.auth, run.tip, 0)?,
+            need
+        );
+        upgrade::append(&mut run, &mut history, abort, true)?;
+        assert_eq!(run.state.drained(0), key == "later");
+    }
+    assert_eq!(
+        run.state.transfers.accounting(0)["withdrawn"],
+        json!(["early", "later"])
+    );
+    Ok(())
+}

@@ -18,7 +18,7 @@ pub(super) fn transfer_frames(
     let steps = if uncovered == 0 {
         let mut next = state.clone();
         next.apply(cmd, auth, tip + 1, EMPTY, tip)?;
-        next.transfers.settlement_steps()
+        next.transfers.after_command(cmd)
     } else {
         before + 4 * (uncovered + 1)
     };

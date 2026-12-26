@@ -94,21 +94,68 @@ impl Handoffs {
     fn used_ids(&self) -> usize {
         self.rows.len() + self.waiting.len() + self.withdrawn.len()
     }
-    pub fn settlement_steps(&self) -> usize {
-        let restore = self
-            .waiting
+    fn available_rows(&self) -> usize {
+        ROWS.saturating_sub(self.rows.len() + self.withdrawn.len())
+    }
+    fn names_used(&self, key: &str) -> bool {
+        self.rows
             .values()
-            .any(|w| self.capacity()[usize::from(w.direction == "AB")] == 0);
-        // One capacity command can restore both lanes. Completing a wait
-        // uses reserve, accept, finish. Abort and withdrawal cost no more.
-        usize::from(restore)
-            + 3 * self.waiting.len()
+            .any(|t| IDS.iter().any(|field| t.name(field) == key))
+    }
+
+    fn waiting_steps(&self) -> usize {
+        let waits = self.waiting.len();
+        let seats = self.available_rows().min(waits);
+        if self.canceled_at.is_some() || seats == 0 {
+            return waits;
+        }
+        // An older journal can contain more waits than remaining IDs, or a
+        // waiter whose ID was used by a later transfer. Even a withdrawal
+        // consumes an ID. Split the available rows between the two FIFO
+        // prefixes and reserve for the longest feasible continuation.
+        let mut ordered = self.waiting.iter().collect::<Vec<_>>();
+        ordered.sort_unstable_by_key(|(_, wait)| wait.since);
+        let mut lanes = [vec![0usize], vec![0usize]];
+        for (key, wait) in ordered {
+            let lane = &mut lanes[usize::from(wait.direction == "AB")];
+            let eligible = lane[lane.len() - 1] + usize::from(!self.names_used(key));
+            lane.push(eligible);
+        }
+        let [a, b] = lanes;
+        let [capacity_a, capacity_b] = self.capacity();
+        let mut longest = waits;
+        for (left, &to_a) in a.iter().enumerate().take(seats + 1) {
+            if let Some(&to_b) = b.get(seats - left) {
+                let reset = (to_a > 0 && capacity_a == 0) || (to_b > 0 && capacity_b == 0);
+                // Each wait needs withdrawal or reserve. Only the serviceable
+                // ones need accept and finish. Both lanes can reset together.
+                longest = longest.max(waits + 2 * (to_a + to_b) + usize::from(reset));
+            }
+        }
+        longest
+    }
+    pub fn after_command(&self, cmd: &V) -> usize {
+        // Explicit termination must remain possible on a legacy journal
+        // that can no longer afford optional conversions. It creates no
+        // work. Keep one actual terminal command for every remaining ID.
+        if matches!(cmd["kind"].as_str(), Some("abort" | "finish")) {
+            return self.waiting.len()
+                + self
+                    .rows
+                    .values()
+                    .filter(|t| t.live() || t.child_state == "queued")
+                    .count();
+        }
+        self.settlement_steps()
+    }
+    pub fn settlement_steps(&self) -> usize {
+        self.waiting_steps()
             + self
                 .rows
                 .values()
                 .map(|t| {
                     if t.live() {
-                        2
+                        1 + usize::from(t.cancel.is_none() && self.canceled_at.is_none())
                     } else {
                         usize::from(t.child_state == "queued")
                     }
@@ -296,7 +343,7 @@ impl Handoffs {
         ensure!(!self.withdrawn.contains_key(key), "WAIT_TERMINAL");
         ensure!(
             !self.rows.contains_key(key)
-                && self.rows.len() < ROWS
+                && self.available_rows() > 0
                 && (rules == QueueRules::Historic || prior.is_some() || self.room_for_new_id()),
             "RESERVATION_LIMIT"
         );
@@ -416,13 +463,7 @@ impl Handoffs {
                         self.waiting.contains_key(key) || self.room_for_new_id(),
                         "RESERVATION_LIMIT"
                     );
-                    ensure!(
-                        !self
-                            .rows
-                            .values()
-                            .any(|t| IDS.iter().any(|field| t.name(field) == key)),
-                        "IDENTITY_COLLISION"
-                    );
+                    ensure!(!self.names_used(key), "IDENTITY_COLLISION");
                 }
                 let entry = self.waiting.entry(key.into()).or_insert_with(|| Wait {
                     direction: d.into(),
