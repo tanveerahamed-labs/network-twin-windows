@@ -16,6 +16,8 @@ mod reader_test;
 mod repair;
 mod retention;
 mod sink;
+#[cfg(test)]
+mod transfer_tests;
 
 use disk::Log;
 use domain::{Auth, State};
