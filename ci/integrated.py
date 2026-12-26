@@ -61,10 +61,11 @@ def consent(lane, env, event):
     require(lane in ("windows", "portable") and all(env.get(k) == v for k, v in wanted.items()),
             "Expected a fresh owner dispatch on main")
     repo, actor = event["repository"], event["sender"]
+    allowed = ("all", "windows", "reproduce") if lane == "windows" else ("all", "portable")
     require(repo["id"] == 1509603043 and repo["full_name"] == REPO and
             repo["fork"] is False and repo["private"] is False and repo["visibility"] == "public"
             and repo["default_branch"] == "main" and actor["id"] == 150244631
-            and actor["login"] == OWNER and event["inputs"]["lane"] in (lane, "all"),
+            and actor["login"] == OWNER and event["inputs"]["lane"] in allowed,
             "Unexpected event binding")
     require(re.fullmatch("[0-9a-f]{40}", env["GITHUB_SHA"]) and
             re.fullmatch("[1-9][0-9]*", env["GITHUB_RUN_ID"]), "Missing run identity")
@@ -88,7 +89,9 @@ def clean_env():
 
 
 def prepare(lane):
-    consent(lane, os.environ, json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes()))
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
+    consent(lane, os.environ, event)
+    reproduce = event["inputs"]["lane"] == "reproduce"
     require(sys.version_info >= (3, 11), "Python 3.11 required")
     q.control = Path(__file__).resolve().parents[1]
     q.stage = "S5"
@@ -106,6 +109,9 @@ def prepare(lane):
     q.environment.update(TMPDIR=str(tmp), TMP=str(tmp), TEMP=str(tmp))
     q.spec = dict(head=HEAD, tree=TREE, source_sha256=SOURCE, lock_sha256=LOCK, files=876,
                   attempts="C:/NetworkTwin/Private/S5/attempts")
+    if reproduce:
+        from pre_fix import TESTS_ONLY
+        q.spec.update(TESTS_ONLY)
     def git(key,*args):
         return command(key,"git",*args,cwd=q.control)
     require(git("control","rev-parse","HEAD")==os.environ["GITHUB_SHA"],"Control drift")
@@ -113,16 +119,26 @@ def prepare(lane):
     require(git("parent","rev-parse","refs/remotes/origin/accessibility/S4")==PARENT,"Parent branch advanced")
     require(git("history","log","-1","--format=%H %T %P",HEAD)==f"{HEAD} {TREE} {PARENT}",
             "Different source history")
+    if reproduce:
+        from pre_fix import check_parent
+        check_parent(git)
     require(not git("control-clean","status","--porcelain","--untracked-files=all"),"Modified control")
-    report("RUN",lane=lane,control=os.environ["GITHUB_SHA"],source=HEAD,tree=TREE,
-           parent=PARENT,job=os.environ["GITHUB_RUN_ID"])
+    report("RUN",lane=lane,control=os.environ["GITHUB_SHA"],source=q.spec["head"],tree=q.spec["tree"],
+           parent=HEAD if reproduce else PARENT,job=os.environ["GITHUB_RUN_ID"])
     if windows:
         for path in ("C:/NetworkTwin", "C:/NetworkTwin/Private","C:/NetworkTwin/Private/S5",
                      "C:/NetworkTwin/Private/S5/sessions","C:/NetworkTwin/Private/S5/pilots"):
             fresh(Path(path))
         q.environment.update(LIBRARY_PATH=r"C:\Windows\System32")
         q.prepare()
-        q.set_build_time()
+        if reproduce:
+            # The application code is still from the parent. Use its public build epoch.
+            epoch=git("base-epoch","show","-s","--format=%ct",HEAD)
+            require(epoch.isdigit() and 0<int(epoch)<2**32,"Invalid source epoch")
+            q.environment["SOURCE_DATE_EPOCH"]=epoch
+            report("RECIPE",epoch=int(epoch),stage=q.stage,root=q.root.name,commit=HEAD)
+        else:
+            q.set_build_time()
         stable_imports.apply(q)
         host = q.HOST
     else:
@@ -156,6 +172,7 @@ def prepare(lane):
             require(pins.setdefault(name,unit["checksum"])==unit["checksum"],"Inconsistent lock")
     require(archives and all(pins.get(f.name)==sha(f) for f in archives),"Unmatched package bytes")
     report("INPUTS",archives=len(archives),root_lock=LOCK,replay_lock=REPLAY_LOCK)
+    return reproduce
 
 
 def listed(exe,extra):
@@ -300,7 +317,9 @@ def paired_actions(context):
 
 
 def main(lane):
-    prepare(lane)
+    if prepare(lane):
+        from pre_fix import reproduce
+        return reproduce(package, OFFLINE, REPLAY)
     issues=[]
     def gate(label,fn):
         prior=len(issues)
