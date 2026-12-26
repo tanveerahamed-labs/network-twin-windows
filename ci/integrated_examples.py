@@ -7,6 +7,7 @@ import qualify as q
 from qualify import digest, fresh, report, require, sha
 from integrated_views import windows_views
 from integrated_readback import ledger, pointers
+from decision_check import run_group
 
 DEMO = (1,2,3,4,5,6,7,8,10,12,13,18,19,20,201,21,212,22,23,24,241,25,26,261,27)
 EXPLAIN = "flow history service capacity incident order compare worlds cohort direct restore".split()
@@ -152,6 +153,7 @@ def sweep(stage):
     if stage==5:
         require(len(denied)==3 and len(set(denied))==1,"Inconsistent withheld projection")
     report("CATALOG",stage=stage,total=len(trials),kinds=len({r[0] for r in trials}))
+    return [[stage,kind,case]for kind,case,_ in trials]
 
 
 def receive(restored):
@@ -489,6 +491,16 @@ def exercise(pair,restored,gate):
     gate("service-matrix",service_matrix)
     gate("continuations",pages)
     gate("compact-receipts",pilot)
+    public=[]
     for stage in range(1,6):
-        gate("catalog-"+str(stage),lambda: sweep(stage))
-    gate("desktop-inspection",lambda: windows_views(pair,gate))
+        public.extend(gate("catalog-"+str(stage),lambda: sweep(stage)) or [])
+    def validate_index():
+        fingerprint=digest(json.dumps(sorted(public),separators=(",",":")).encode())
+        fixed=json.loads((q.control/"ci/repair-pins.json").read_bytes())
+        require(len(public)==649 and fingerprint==fixed["catalog"],"Public example set changed")
+        report("CATALOG_BOUND",count=len(public),names=fingerprint)
+    gate("all-public-cases",validate_index)
+    cases={}
+    for name in ("warehouse","population","policy"):
+        cases[name]=gate("decision-"+name,lambda:run_group(name,restored,call))
+    gate("desktop-inspection",lambda: windows_views(pair,gate,cases))

@@ -1,0 +1,110 @@
+{
+  "catalog": "392d52f86ee25d9d146eed14058d1a41cf93fc16c4f3bb07777f4fa11e5c0ad9",
+  "previous_public_run": 51910143985,
+  "profile": {
+    "files": 882,
+    "head": "1b6abece1e051ec0fc25eac12027a79b1121ebcb",
+    "lock_sha256": "bd3d0f7f231c940e52fb0f76e551b940629ce3e5d45233f31234d19568f9dd4f",
+    "parent": "d9b7f5f5b12a4bca18d1e05486f421c4a6b30fdc",
+    "replay_lock_sha256": "0b652c8fa7825e76163874329d20f97b6c19bee42b4e3fb4d0ff1c857d22054b",
+    "source_sha256": "ef084e67ac69b9e168838da6d060ec9b8b866070d8021e233bea4553d299b1db",
+    "tree": "e02031b4f01c809a7f27578d061e7aee301a7985"
+  },
+  "regressions": {
+    "NetworkTwin": [
+      "graphics::tests::a_lost_surface_is_reconfigured_without_restarting_the_app",
+      "graphics::tests::windows_surface_selection_keeps_both_timing_modes"
+    ],
+    "TwinReplay": [
+      "order::transfer_tests::admission_never_steals_a_transfer_identity",
+      "order::transfer_tests::an_acknowledged_wait_owns_the_last_row_across_lanes",
+      "order::transfer_tests::cancellation_settles_waiters_without_executing_children",
+      "order::transfer_tests::full_table_refuses_an_unserviceable_wait_before_acknowledgment",
+      "order::transfer_tests::opposed_lanes_make_progress_in_admission_order",
+      "order::transfer_tests::reopened_journals_preserve_queue_order_and_coverage",
+      "order::transfer_tests::settlement::a_permanent_alias_blocks_only_its_fifo_prefix",
+      "order::transfer_tests::settlement::admission_includes_pending_commit_and_settlement_frames",
+      "order::transfer_tests::settlement::already_accepted_legacy_wait_can_be_settled_without_erasing_history",
+      "order::transfer_tests::settlement::canceled_owners_need_only_abort_credit",
+      "order::transfer_tests::settlement::covered_credit_can_still_be_lent_only_once",
+      "order::transfer_tests::settlement::every_table_occupancy_preserves_admitted_work",
+      "order::transfer_tests::settlement::explicit_retirement_does_not_require_room_for_new_work",
+      "order::transfer_tests::settlement::release_of_an_unreserved_wait_is_explicit_and_idempotent",
+      "order::transfer_tests::settlement::terminal_only_legacy_waits_fit_the_remaining_observer_journal",
+      "order::transfer_tests::settlement::two_legacy_lanes_cannot_spend_the_same_last_identity",
+      "order::transfer_tests::settlement::waiting_limits_and_retired_ids_remain_bounded",
+      "order::transfer_tests::upgrade::a_historical_overtake_can_reopen_but_cannot_repeat",
+      "order::transfer_tests::upgrade::an_old_cancel_never_backdates_withdrawal_or_rewrites_an_execution",
+      "order::disk::obligation_tests::settlement_requires_both_remaining_slots_and_bytes"
+    ],
+    "cross_study": [
+      "warehouse_success_is_independent_of_a_failed_isolation_rule"
+    ],
+    "paired": [
+      "decisions::a_closed_nonempty_shortfall_is_a_failure_on_either_side",
+      "decisions::a_disputed_field_does_not_clear_a_separate_failure",
+      "decisions::aligned_and_independent_warehouse_paths_keep_conditional_success",
+      "decisions::exact_population_and_open_inventory_are_different",
+      "decisions::opposed_device_evidence_is_retained_in_both_orders",
+      "decisions::warehouse_requires_one_common_assignment_on_reopen"
+    ],
+    "twin_compare": [
+      "cohorts::tests::a_deficit_is_proved_per_compatible_capture_pair",
+      "cohorts::tests::contested_membership_at_the_minimum_is_not_a_closed_deficit",
+      "cohorts::tests::the_question_owns_the_minimum_and_its_expiry"
+    ],
+    "twin_extend": [
+      "platform::tests::an_intent_allow_does_not_cancel_an_effective_deny",
+      "platform::tests::repeated_device_votes_do_not_override_equal_authority_or_hide_another_denial"
+    ]
+  },
+  "targets": {
+    "paired": [
+      ["NetworkTwin", 96, "86bdf41a7fefe58d9e7d15eae175af0112b50a3e3a322e2e67a5c0ef27bf5ec2"]
+    ],
+    "portable-tests": [
+      ["twin_compare", 377, "2653325afe6872db19b4d3998780399befa0a25320d4d86dea825018101428e3"],
+      ["twin_core", 12, "88dc0ba5dece9a6b08db99f1b45b192bbcf72a58dbcf25cc0183588560a18abc"],
+      ["twin_explain", 295, "2f355dcfd501f277565ca4a018229132d3596427768ad599cbea4ebe834c49bc"],
+      ["twin_extend", 334, "8d908488e8bf40538a759c86df08da79079bc69c08c87128addffa36f1760fc3"],
+      ["twin_scale", 153, "978b0afc0f5b87f4a0ed8d3feb09b1cc04ab63e6ea2ad8f709fb86b5fbf3423d"]
+    ],
+    "replay-release": [
+      ["TwinReplay", 67, "c0a5658840e185dea90909ee21a4689490ff00e5fed8bc22286a796628c7abcb"]
+    ],
+    "scale-release": [
+      ["twin_scale", 153, "978b0afc0f5b87f4a0ed8d3feb09b1cc04ab63e6ea2ad8f709fb86b5fbf3423d"]
+    ],
+    "workspace": [
+      ["NetworkTwin", 91, "87e4fad209b0d03eb90bc1006717579dbca550900477df464206c3b31c57596a"],
+      ["boundaries", 15, "86ffefc55ea7a91a574aa8aeeef615b36ae8fdf9ef90c2ab2f1c1df642df4a8c"],
+      ["bounded_evidence", 3, "c952599ddd87b4e898ee02fe54eea0e0d0e18ed74eacf6d9fe6f0aecc1f47c0f"],
+      ["bounded_evidence", 4, "389fcf3dd7d34b600e2dc358b9e2d03cd72d144dbf28df4e72028fd08eaf4d3c"],
+      ["card", 15, "b90a2737a9cf32089301fbb64c64d869cbac549b1db594a2abdb5f6bd8d5e45c"],
+      ["cross_study", 8, "94e6a791ce1e70995f899e87b835297c076b6aa08c26eb35dd0f509bafc817a8"],
+      ["decision_contract", 2, "32afc45b57cd6befdd17b470346c405d4cb8365009f7279de5f17df8d79a06e3"],
+      ["explain_local", 5, "a4cd57f4d36d8bf503fc5493b305007230aa054db61c7628a9740924e324c8d4"],
+      ["extend_local", 4, "aeae552fbeb66da8efbd5ac67cb32c46db21ebf28a8d218e5c3d0b942a7ad7f2"],
+      ["handovers", 4, "9d8b8670ed478913c262afae44169459698b3217955087231880ce3b7fb8e7a0"],
+      ["integration", 7, "c82ec8efd069a970e9314e2ac8b45bec7e6fdb45a80dc6f231ffb68f28f9f025"],
+      ["large_equivalence", 5, "e039d648a1f4f044b77c6c283cc2109d7ae79cf0f55e9f068ca8d7fd483bfc89"],
+      ["network", 6, "76c0da53420123bec92ef0e47d1d02b471ddf88b0c6cf83c13a12024fdb1f6a2"],
+      ["orders", 11, "625cb1c42fe829979a0381dc25babc73c00ac15304723d9855ae5c31cc32fa9a"],
+      ["paired", 73, "7e6161cb7e077b00f491b97927f3083aeb4cdcf8c011f5b29852ec9b5a8fcac5"],
+      ["review_edges", 7, "c6555652a42355107066f3510bd2a2ce151dcb933f1b0df3469cbfb8c29f74d6"],
+      ["review_regressions", 4, "386cbe4624ac3f5eef047afc7f3dd97e90b00a45a0fcc55c2506052e30630323"],
+      ["scope_landing_capacity", 6, "54c71785d1b3b138b21cf5ec62bf1fdebf29300f2a51dae8edce0eb7b016691c"],
+      ["twin", 0, "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"],
+      ["twin_channel", 2, "c1987336fec443abeabe0b014d1e609b40bdb6aef1f8efe59c0c61ff444f72c0"],
+      ["twin_compare", 377, "2653325afe6872db19b4d3998780399befa0a25320d4d86dea825018101428e3"],
+      ["twin_core", 12, "88dc0ba5dece9a6b08db99f1b45b192bbcf72a58dbcf25cc0183588560a18abc"],
+      ["twin_explain", 295, "2f355dcfd501f277565ca4a018229132d3596427768ad599cbea4ebe834c49bc"],
+      ["twin_extend", 334, "8d908488e8bf40538a759c86df08da79079bc69c08c87128addffa36f1760fc3"],
+      ["twin_reader", 14, "288269b446e9354838c389e63ec6528e81790256e45a80aaa57edd7396348333"],
+      ["twin_runtime", 103, "5815bf44fc0a1165001ae436685ca57693c3395540b990dfb28e3f58f004e5cb"],
+      ["twin_scale", 153, "978b0afc0f5b87f4a0ed8d3feb09b1cc04ab63e6ea2ad8f709fb86b5fbf3423d"],
+      ["twin_worker", 1, "5531e81368d7acb4d2fe3f8e5ce982f167e9998d57f260c92b334f6ca32cb54b"],
+      ["xtask", 0, "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"]
+    ]
+  }
+}

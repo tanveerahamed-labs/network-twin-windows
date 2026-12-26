@@ -15,6 +15,7 @@ import desktop
 import stable_imports
 from integrated_examples import exercise
 from qualify import command, execute, require, report, sha, digest, fresh
+from pre_fix import check_parent, TESTS_ONLY
 
 HEAD = "59b64057a1d47b08aeb9d021fb978ef8490e872d"
 TREE = "b65500cda289e45c55fb1010cdd1238d115d0f4e"
@@ -22,6 +23,8 @@ PARENT = "6ddd6303524abe290c5a42f525820958e2dc6eab"
 SOURCE = "cb6a1153356c4785a7a7488a0372960b320ef7801e1b8fd07584e6de0e789213"
 LOCK = "7b4f70747c5ed9db65bf31410e8c0c3eaf051d193210b4b38233e4b94d8e5f32"
 REPLAY_LOCK = "0b652c8fa7825e76163874329d20f97b6c19bee42b4e3fb4d0ff1c857d22054b"
+PINS = json.loads(Path(__file__).with_name("repair-pins.json").read_bytes())
+REPAIR = PINS["profile"]
 REPO = "tanveerahamed-labs/network-twin-windows"
 OWNER = "Tanveerahamed-Dev"
 LINUX = "x86_64-unknown-linux-gnu"
@@ -109,9 +112,7 @@ def prepare(lane):
     q.environment.update(TMPDIR=str(tmp), TMP=str(tmp), TEMP=str(tmp))
     q.spec = dict(head=HEAD, tree=TREE, source_sha256=SOURCE, lock_sha256=LOCK, files=876,
                   attempts="C:/NetworkTwin/Private/S5/attempts")
-    if reproduce:
-        from pre_fix import TESTS_ONLY
-        q.spec.update(TESTS_ONLY)
+    q.spec.update(TESTS_ONLY if reproduce else REPAIR)
     def git(key,*args):
         return command(key,"git",*args,cwd=q.control)
     require(git("control","rev-parse","HEAD")==os.environ["GITHUB_SHA"],"Control drift")
@@ -119,12 +120,18 @@ def prepare(lane):
     require(git("parent","rev-parse","refs/remotes/origin/accessibility/S4")==PARENT,"Parent branch advanced")
     require(git("history","log","-1","--format=%H %T %P",HEAD)==f"{HEAD} {TREE} {PARENT}",
             "Different source history")
-    if reproduce:
-        from pre_fix import check_parent
-        check_parent(git)
+    check_parent(git)
+    if not reproduce:
+        current=REPAIR["head"]
+        require(git("repair-tip","rev-parse","refs/remotes/origin/repair/S1-S5")==current,"Repair ref changed")
+        require(git("repair-history","log","-1","--format=%H %T %P",current)==
+                f'{current} {REPAIR["tree"]} {REPAIR["parent"]}',"Incorrect repair source")
+        git("test-lineage","merge-base","--is-ancestor",TESTS_ONLY["head"],current)
+        require(not git("no-merges","rev-list","--merges",HEAD+".."+current),"Unexpected source merge")
+        require(REPAIR["replay_lock_sha256"]==REPLAY_LOCK,"Replay inputs changed")
     require(not git("control-clean","status","--porcelain","--untracked-files=all"),"Modified control")
     report("RUN",lane=lane,control=os.environ["GITHUB_SHA"],source=q.spec["head"],tree=q.spec["tree"],
-           parent=HEAD if reproduce else PARENT,job=os.environ["GITHUB_RUN_ID"])
+           parent=HEAD if reproduce else REPAIR["parent"],job=os.environ["GITHUB_RUN_ID"])
     if windows:
         for path in ("C:/NetworkTwin", "C:/NetworkTwin/Private","C:/NetworkTwin/Private/S5",
                      "C:/NetworkTwin/Private/S5/sessions","C:/NetworkTwin/Private/S5/pilots"):
@@ -144,7 +151,7 @@ def prepare(lane):
     else:
         for p in (q.root/"cargo",q.root/"rust",q.target,q.trial):
             p.mkdir()
-        git("source-copy","-c","core.autocrlf=false","worktree","add","--detach",q.source,HEAD)
+        git("source-copy","-c","core.autocrlf=false","worktree","add","--detach",q.source,q.spec["head"])
         q.verify_sources("before")
         host = LINUX
         toolchain = "1.100.1-"+host
@@ -171,7 +178,7 @@ def prepare(lane):
             name=unit["name"]+"-"+unit["version"]+".crate"
             require(pins.setdefault(name,unit["checksum"])==unit["checksum"],"Inconsistent lock")
     require(archives and all(pins.get(f.name)==sha(f) for f in archives),"Unmatched package bytes")
-    report("INPUTS",archives=len(archives),root_lock=LOCK,replay_lock=REPLAY_LOCK)
+    report("INPUTS",archives=len(archives),root_lock=q.spec["lock_sha256"],replay_lock=REPLAY_LOCK)
     return reproduce
 
 
@@ -186,7 +193,21 @@ def listed(exe,extra):
 
 
 def executables(label,args,extra):
-    text=execute(label,["cargo","test",*args,"--no-run","--message-format=json"],extra=extra,timeout=3600)
+    try:
+        text=execute(label,["cargo","test",*args,"--no-run","--message-format=json"],extra=extra,timeout=3600)
+    except Exception:
+        output=q.root/"progress"/(label+".out")
+        if output.is_file():
+            for line in q.decode(output.read_bytes()).splitlines():
+                if not line.startswith("{"):
+                    continue
+                try:
+                    message=json.loads(line).get("message",{})
+                except ValueError:
+                    continue
+                if isinstance(message,dict) and message.get("level")=="error":
+                    report("COMPILE_ERROR",gate=label,message=str(message.get("rendered") or message.get("message"))[:800])
+        raise
     targets={}
     for line in text.splitlines():
         item=json.loads(line)
@@ -212,15 +233,20 @@ def roster(label,targets,extra):
         report("EXPECT",profile=label,unit=name,executable=exe.name,sha256=sha(exe),tests=len(names),
                names=digest(json.dumps(sorted(names),separators=(",",":")).encode()))
     require(any(x[2]for x in expected.values()),"Empty expected population")
-    if label=="portable-tests":
-        require({unit:len(names) for unit,_,names in expected.values()}==
-                dict(twin_core=12,twin_explain=295,twin_compare=374,twin_extend=332,twin_scale=153),
-                "Portable source declaration counts differ")
-    if label in ("scale-release","replay-release"):
-        expected_count=153 if label=="scale-release" else 47
-        require(sum(len(names) for _,_,names in expected.values())==expected_count,
-                "Release test population differs from the pinned source")
+    check_names(label,[(unit,names)for unit,_,names in expected.values()])
     return expected
+
+
+def check_names(label,groups):
+    observed=[]
+    for unit,names in groups:
+        require(len(names)==len(set(names)),"Duplicate test in "+unit)
+        fingerprint=digest(json.dumps(sorted(names),separators=(",",":")).encode())
+        observed.append([unit,len(names),fingerprint])
+        checks=PINS["regressions"].get(unit,[])
+        require(set(checks)<=set(names),"Missing repair checks in "+unit)
+    require(sorted(observed)==PINS["targets"][label],"Test names drifted in "+label)
+    report("BOUND",profile=label,tests=sum(row[1]for row in observed),binaries=len(groups))
 
 
 def reconcile(label,expected,text,err):
@@ -306,6 +332,7 @@ def paired_actions(context):
         shutil.copyfile(Path(context["TWIN_PAIR"])/name,where/name)
         require(sha(where/name)==context[key],"Staging mismatch")
     planned=listed(harness,context)
+    check_names("paired",[("NetworkTwin",planned)])
     actions={n.split("::")[-1] for n in planned if n.startswith("extend::actions::")}
     require(actions==ACTIONS,"Paired desktop actions missing")
     text=execute("action-tests",[harness,"--test-threads=1"],cwd=where,extra=context,timeout=480)
@@ -343,7 +370,19 @@ def main(lane):
         gate("replay-lint",lambda: command("replay-lint","cargo","clippy",*REPLAY,*OFFLINE,"--release","--all-targets","--","-D","warnings"))
         gate("replay-release",lambda: cargo_tests("replay-release",[*REPLAY,*OFFLINE,"--release"]))
         gate("scale-release",lambda: cargo_tests("scale-release",[*OFFLINE,"--release","-p","twin-scale"]))
-        gate("replay-build",lambda: command("replay-build","cargo","build",*REPLAY,*OFFLINE,"--release"))
+        def replay_build():
+            command("replay-build","cargo","build",*REPLAY,*OFFLINE,"--release")
+            exe=q.target/"release"/"TwinReplay.exe"
+            require(exe.is_file() and exe.resolve(strict=True)==exe,"No release executable")
+            report("REPLAY_BINARY",sha256=sha(exe))
+            return exe
+        replay=gate("replay-build",replay_build)
+        if replay is not None:
+            from transfer_check import exercise_roles
+            # The executable belongs to the new tree. The other inputs pin the
+            # separate old producer used to create actual upgrade fixtures.
+            gate("release-transfer",lambda: exercise_roles(replay,commit=HEAD,tree=TREE,inventory=SOURCE,
+                                                            lock=LOCK,replay_lock=REPLAY_LOCK,gate=gate))
         gate("lint",lambda: execute("lint",["cargo","run",*OFFLINE,"-p","xtask","--","lint"],timeout=2400))
         first=gate("ordinary",lambda: package(execute("ordinary",["cargo","run",*OFFLINE,"-p","xtask","--","build"],timeout=3600)))
         if first:
@@ -371,7 +410,7 @@ def main(lane):
             exercise(pair,restored,gate)
             require(desktop.inspect_tree(pair)==files,"The staged package changed during review")
     q.verify_sources("after")
-    report("FINISH",lane=lane,issues=issues,source=HEAD)
+    report("FINISH",lane=lane,issues=issues,source=q.spec["head"])
     require(not issues,"Some application gates did not pass")
 
 

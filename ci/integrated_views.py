@@ -78,15 +78,18 @@ def copy_for_view(pair,stage):
     return stage,libs,expected
 
 
-def observe(suite,folder,libs=None):
-    mode=suite if suite in ("stock","plain-copy") else "software"
+def observe(suite,folder,libs=None,case=None):
+    mode=suite if suite in ("stock","plain-copy") else ("software" if libs else "native")
     require((libs is not None)==(mode=="software"),"Invalid renderer selection")
-    dest=q.trial/("stock" if mode=="stock" else "software")
+    dest=q.trial/("software" if mode=="plain-copy" else mode)
+    tag="native-"+suite if mode=="native" else suite
     require(dest.resolve(strict=True)==dest and dest.is_dir(),"Unexpected view directory")
     child={k:v for k,v in q.environment.items() if k not in ("RUSTC_WRAPPER","NTW_GNU_DLLTOOL")}
     child.update({k:os.environ[k] for k in ("GITHUB_REPOSITORY_ID","RUNNER_ENVIRONMENT","RUNNER_OS","GITHUB_JOB")})
     child.update(NTW_APP_ROOT=str(folder), NTW_QA_ROOT=str(dest), NTW_STAGE=q.stage, NTW_SUITE=suite,
                  NTW_MODE=mode, NTW_UI_JOB=os.environ["GITHUB_RUN_ID"])
+    if case:
+        child["NTW_REVIEW_ID"]=case["identity"]
     if libs:
         child.update(GALLIUM_DRIVER="llvmpipe",LP_NUM_THREADS="2",MESA_SHADER_CACHE_DISABLE="true")
         child["PATH"]=str(libs)+os.pathsep+child["PATH"]
@@ -96,10 +99,10 @@ def observe(suite,folder,libs=None):
                         stdin=subprocess.DEVNULL,env=child,cwd=dest,capture_output=True,timeout=360)
     rows=[json.loads(s[5:]) for s in q.decode(proc.stdout).splitlines() if s.startswith("VIEW ")]
     for item in rows:
-        report("WINDOW",journey=suite,observation=item)
+        report("WINDOW",journey=tag,observation=item)
     if proc.returncode:
         where=re.search(r"integrated_ui\.ps1:(\d+)",q.decode(proc.stderr),re.I)
-        report("OBSERVER_ERROR",journey=suite,exit=proc.returncode,stderr_sha256=digest(proc.stderr),
+        report("OBSERVER_ERROR",journey=tag,exit=proc.returncode,stderr_sha256=digest(proc.stderr),
                script_line=int(where[1]) if where else None)
     def select(status):
         return [v for v in rows if v["status"]==status]
@@ -115,15 +118,45 @@ def observe(suite,folder,libs=None):
             and len(select("exit"))==1 and select("exit")[0]["code"]==0,"Incomplete desktop process")
     frame=select("window")[0]
     require(frame["active"] and frame["winTitle"]=="Network Twin" and frame["session"]>0,"Window not active")
+    switches={"compare":"--compare","population":"--compare","explain":"--explain","warehouse":"--explain",
+              "scale":"--scale","save":"--scale","open":"--scale","room":"--scale","timing":"--native-vsync"}
+    arguments=(("--glow " if libs else "")+switches.get(suite,"")).strip()
+    require(len(select("arguments"))==1 and select("arguments")[0]["arguments"]==arguments,"Wrong arguments")
+    marker=select("presentation")
+    require(len(marker)==1 and len(marker[0]["selected"])==1 and not marker[0]["retried"],"Renderer selection unresolved")
+    backend=marker[0]["selected"][0]
+    if libs:
+        require(backend=="glow","GL control selected a different backend")
+        require({v["name"].lower():v["sha"] for v in frame["renderer"] if v["location"]}==
+                {key:sha(libs/key) for key in DLLS},"Unexpected active renderer")
+    else:
+        require(backend in ("dx12-cpu","dx12-hardware","dx12-other") and
+                {"d3d12.dll","dxgi.dll"}<=set(frame["graphics"]) and not any(v["location"] for v in frame["renderer"]),
+                "Windows startup did not use the native D3D12 path")
+    report("PRESENTED",journey=tag,backend=backend,desktop=start[0]["desktop"],args=arguments)
     frames=[v["frame"] for v in rows if "frame" in v]
     require(frames and all(re.fullmatch(r"\d+x\d+/\d+x\d+/\d+/[0-9a-f]{64}",s)
                            and int(s.split("/")[2])>=32 for s in frames),"Missing or empty frame")
     if suite in ("stock","plain-copy"):
         require([v["text"] for v in select("label")]==["S4 / EXTEND"],"No stock landing page")
         return
-    require({v["name"].lower():v["sha"] for v in frame["renderer"] if v["location"]}==
-            {key:sha(libs/key) for key in DLLS},"Unexpected active renderer")
     require(len(select("finished"))==1 and select("finished")[0]["foreground"],"Incomplete window review")
+    if suite=="timing":
+        lifecycle=select("lifecycle")
+        require(len(lifecycle)==1 and lifecycle[0]["minimized"] and lifecycle[0]["route"]=="S5 Scale"
+                and len(set(frames))>=3,"Surface lifecycle incomplete")
+        report("RESUME",backend=backend,views=len(set(frames)),route="S5 Scale")
+        return
+    if case:
+        records=select("decision")
+        fragment=("Input "+case["identity"][:12]) if suite=="policy" else case["identity"][:16]
+        require(len(records)==1 and records[0]["bound"] and records[0]["identity"]==fragment and
+                records[0]["verdict"].lower()==case["decision"] and len(select("native-dialog"))==1
+                and len(select("file-check"))==1 and select("file-check")[0]["ok"],
+                "Desktop and reopened decision do not agree")
+        report("DECISION_VIEW",family=suite,index=case["index"],input=case["input"],identity=case["identity"],
+               cli=case["decision"],display=records[0]["verdict"],output=case["digest"],backend=backend)
+        return
     steps=select("study")
     require([(r["area"],r["requested"]) for r in steps]==PLAN[suite] and all(r["confirmed"] and r["observed"] and
             r["named"]>0 and not r["off"] and r["rect"][2]>0 and r["rect"][3]>0 for r in steps),
@@ -140,47 +173,68 @@ def observe(suite,folder,libs=None):
             args.extend(["--case","lost-ack"])
         else:
             args.extend(["--input","input.json","--verify","report.json"])
-        cli=q.json_run("record-"+suite,*args,cwd=dest)
+        cli=q.json_run("record-"+tag,*args,cwd=dest)
         require(len(select("record"))==1 and {cli["digest"],cli["source"]}<=set(select("record")[0]["digests"]),
                 "Displayed input or report identity missing or different from CLI")
     if suite=="room":
         require(len(select("room"))==1 and len(select("room")[0]["ids"])==1,"Missing session identity")
         name=select("room")[0]["ids"][0]
         require(re.fullmatch(r"review-[0-9]{13}",name),"Unexpected synthetic session")
-        data=q.json_run("desktop-room","scale","room","status",name,cwd=dest)
+        data=q.json_run("desktop-"+tag,"scale","room","status",name,cwd=dest)
         require(data["name"]==name and data["flow"]=="lost-ack" and data["cursor"]==2 and data["total"]==19
                 and data["revision"]==select("room")[0]["revision"],
                 "Displayed session changed on process exit")
-        report("VIEW_ROOM",cursor=data["cursor"],total=data["total"],revision=data["revision"])
+        report("VIEW_ROOM",mode=mode,cursor=data["cursor"],total=data["total"],revision=data["revision"])
     invalid=[r["requested"] for r in steps if r["missing"] or min(r["edge"][:2])<1]
-    report("VIEW_CHECK",suite=suite,steps=len(steps),distinct_frames=len(set(frames)),
+    report("VIEW_CHECK",suite=tag,steps=len(steps),distinct_frames=len(set(frames)),
            missing_labels=sum(len(r["missing"]) for r in steps),invalid=invalid)
     require(not invalid,"Focus indication or accessible label missing")
 
 
-def windows_views(pair,gate):
-    fresh(q.trial/"stock")
-    gate("display-measurement",host_graphics)
-    gate("desktop-stock",lambda: observe("stock",pair))
-    dest=fresh(q.trial/"software")
-    staged=plain_copy(pair)
-    gate("desktop-plain-copy",lambda: observe("plain-copy",staged))
-    copy=gate("view-renderer",lambda: copy_for_view(pair,staged))
-    if copy is None:
-        raise RuntimeError("Software views were blocked by provisioning")
-    stage,libs,sealed=copy
+def journeys(stage,libs,sealed,gate):
+    mode="software" if libs else "native"
+    label="desktop-" if libs else "native-"
+    dest=q.trial/mode
     for suite in ("routes","compare","explain","scale","room","save"):
-        gate("desktop-"+suite,lambda: observe(suite,stage,libs))
+        gate(label+suite,lambda: observe(suite,stage,libs))
     def compare_files():
         for name in ("input.json","report.json"):
             require((dest/name).is_file() and (dest/name).resolve(strict=True)==dest/name,"No desktop "+name)
         args=["scale","study","team"]
-        baseline=q.json_run("view-default",*args,"--case","lost-ack",cwd=dest)
-        replay=q.json_run("view-files",*args,"--input","input.json","--verify","report.json",cwd=dest)
+        baseline=q.json_run(label+"view-default",*args,"--case","lost-ack",cwd=dest)
+        replay=q.json_run(label+"view-files",*args,"--input","input.json","--verify","report.json",cwd=dest)
         require(baseline==replay==json.loads((dest/"report.json").read_bytes()) and
                 sha(dest/"input.json")==replay["source"],"Desktop export and CLI disagree")
-        report("VIEW_FILES",input=sha(dest/"input.json"),report=sha(dest/"report.json"),review=replay["digest"])
-    gate("desktop-to-cli",compare_files)
+        report("VIEW_FILES",mode=mode,input=sha(dest/"input.json"),report=sha(dest/"report.json"),review=replay["digest"])
+    gate(label+"to-cli",compare_files)
     before=q.inventory(dest)
-    gate("desktop-open",lambda: observe("open",stage,libs))
+    gate(label+"open",lambda: observe("open",stage,libs))
     require(q.inventory(dest)==before and q.inventory(stage)==sealed,"Reading modified the review or package")
+
+
+def windows_views(pair,gate,cases):
+    fresh(q.trial/"stock")
+    gate("display-measurement",host_graphics)
+    gate("desktop-stock",lambda: observe("stock",pair))
+    fresh(q.trial/"software")
+    staged=plain_copy(pair)
+    gate("desktop-plain-copy",lambda: observe("plain-copy",staged))
+    dest=fresh(q.trial/"native")
+    gate("native-timing",lambda:observe("timing",pair))
+    gate("native-journeys",lambda:journeys(pair,None,q.inventory(pair),gate))
+    def compare_saved(family):
+        case=cases[family]
+        require(case is not None,"Prior CLI evidence missing")
+        output=dest/family
+        shutil.copytree(case["folder"],output)
+        before=q.inventory(case["folder"])
+        require(q.inventory(output)==before,"Changed saved files")
+        observe(family,pair,case=case)
+        require(q.inventory(output)==before,"Desktop changed the opened review")
+    for family in ("warehouse","population","policy"):
+        gate("native-"+family,lambda:compare_saved(family))
+    copy=gate("view-renderer",lambda:copy_for_view(pair,staged))
+    if copy is None:
+        raise RuntimeError("Software views were blocked by provisioning")
+    stage,libs,sealed=copy
+    gate("gl-journeys",lambda:journeys(stage,libs,sealed,gate))

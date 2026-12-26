@@ -1,5 +1,5 @@
 name: Integrated S1-S5 checks
-run-name: ${{ inputs.lane == 'reproduce' && 'S1-S5 pre-fix tests at f447e870' || 'Integrated S1-S5 at 59b64057' }} / ${{ inputs.lane }}
+run-name: ${{ inputs.lane == 'reproduce' && 'S1-S5 pre-fix tests at f447e870' || 'Integrated S1-S5 at 1b6abece' }} / ${{ inputs.lane }}
 'on':
   workflow_dispatch:
     inputs:

@@ -7,19 +7,21 @@ $root='C:\ntw-S5-verified'
 $base=$env:NTW_APP_ROOT
 $spot=$env:NTW_QA_ROOT
 $suite=$env:NTW_SUITE
-$expectedMode=if($suite -ceq 'stock'){'stock'}elseif($suite -ceq 'plain-copy'){'plain-copy'}else{'software'}
-$expectedWork=if($suite -ceq 'stock'){"$root\e\stock"}else{"$root\e\software"}
+$ordinary=$env:NTW_MODE -ceq 'native'
+$expectedMode=if($suite -ceq 'stock'){'stock'}elseif($suite -ceq 'plain-copy'){'plain-copy'}elseif($ordinary){'native'}else{'software'}
+$expectedWork=if($suite -ceq 'stock'){"$root\e\stock"}elseif($ordinary){"$root\e\native"}else{"$root\e\software"}
 if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:GITHUB_REPOSITORY_ID -cne '1509603043' -or
     $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_JOB -cne 'windows' -or
     $stage -cne 'S5' -or $env:NTW_UI_JOB -cnotmatch '^[1-9][0-9]*$' -or
-    $suite -cnotin @('stock','plain-copy','routes','explain','compare','scale','save','open','room') -or
+    $suite -cnotin @('stock','plain-copy','routes','explain','compare','scale','save','open','room','timing','warehouse','population','policy') -or
+    ($suite -cin @('timing','warehouse','population','policy') -and !$ordinary) -or
     $env:NTW_MODE -cne $expectedMode -or $spot -cne $expectedWork -or
     [Environment]::CurrentDirectory -ine $spot -or
     $base -cnotmatch '^C:\\ntw-S5-verified\\(t\\pairs|software)\\[0-9a-f]{64}$' -or
     ![Environment]::UserInteractive -or [Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0) {
     throw 'A dedicated hosted interactive job is required'
 }
-if (($suite -ceq 'stock') -ne $base.StartsWith("$root\t\pairs\")) {throw 'Incorrect runtime directory'}
+if ((($suite -ceq 'stock') -or $ordinary) -ne $base.StartsWith("$root\t\pairs\")) {throw 'Incorrect runtime directory'}
 function Get-ModuleSha([string]$FilePath) {
  $algo=[Security.Cryptography.SHA256]::Create()
  $inputFile=[System.IO.File]::OpenRead($FilePath)
@@ -50,6 +52,26 @@ public static class TestWindow {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h,int cmd);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] static extern bool MoveWindow(IntPtr h,int x,int y,int width,int height,bool repaint);
+  [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr h,ref System.Drawing.Point p);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h,uint msg,IntPtr w,IntPtr l);
+  public static bool SizeTestWindow(IntPtr h,int pid){
+    if(FindApp(pid)!=h || GetForegroundWindow()!=h || Title(h)!="Network Twin" || IsIconic(h))return false;
+    return MoveWindow(h,12,10,990,689,true);
+  }
+  public static bool ClickStudy(IntPtr h,int pid,int x,int y){
+    if(FindApp(pid)!=h || GetForegroundWindow()!=h || Title(h)!="Network Twin" || IsIconic(h))return false;
+    var p=new System.Drawing.Point(x,y);
+    Rect bounds;
+    if(!ScreenToClient(h,ref p) || !GetClientRect(h,out bounds) || p.X<0 || p.Y<0 || p.X>=bounds.r || p.Y>=bounds.b)return false;
+    IntPtr at=(IntPtr)((p.Y<<16)|p.X);
+    if(!PostMessage(h,0x0200,IntPtr.Zero,at))return false;
+    System.Threading.Thread.Sleep(250);
+    if(GetForegroundWindow()!=h || FindApp(pid)!=h || !PostMessage(h,0x0201,(IntPtr)1,at))return false;
+    System.Threading.Thread.Sleep(150);
+    return PostMessage(h,0x0202,IntPtr.Zero,at);
+  }
   [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
   [DllImport("winmm.dll")] public static extern uint waveOutGetNumDevs();
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h,System.Text.StringBuilder text,int n);
@@ -131,9 +153,13 @@ public static class TestWindow {
   // exposes neither standard control. No path or data comes from the user.
   public static string SubmitFixture(IntPtr parent,int pid,string stage,string kind,string leaf){
       if(stage!="S5")return "invalid-stage";
-      string[] allowed={"save/input.json","save/report.json","open/input.json","open/report.json"};
+      string[] allowed={"save/input.json","save/report.json","open/input.json","open/report.json",
+                        "folder/warehouse","folder/population","folder/policy"};
       if(Array.IndexOf(allowed,kind+"/"+leaf)<0)return "invalid-operation";
-      var folder=@"C:\ntw-"+stage+@"-verified\e\software";
+      var folder=Environment.CurrentDirectory;
+      bool native=String.Equals(folder,@"C:\ntw-S5-verified\e\native",StringComparison.OrdinalIgnoreCase);
+      if(!native && (kind=="folder" || !String.Equals(folder,@"C:\ntw-S5-verified\e\software",StringComparison.OrdinalIgnoreCase)))
+          return "unexpected-root";
       var file=System.IO.Path.Combine(folder,leaf);
       if(!String.Equals(System.IO.Path.GetFullPath(file),file,StringComparison.Ordinal) ||
           !String.Equals(Environment.CurrentDirectory,folder,StringComparison.OrdinalIgnoreCase))return "unexpected-root";
@@ -219,7 +245,7 @@ public static class TestWindow {
 }
 '@
 $nativeProvider='framework-default'
-if($suite -in @('save','open')){
+if($suite -in @('save','open','warehouse','population','policy')){
     try{
        $provider=[Reflection.AssemblyName]::new('UIAutomationClientsideProviders, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35')
        [System.Windows.Automation.ClientSettings]::RegisterClientSideProviderAssembly($provider)
@@ -238,13 +264,17 @@ function Write-FileCheck([string]$Name,[bool]$OK){
 }
 function Invoke-OwnedDialog([string]$Kind,[string]$Leaf) {
     $script:filePhase="dialog $Kind $Leaf"
-    if(("$Kind/$Leaf") -cnotin @('save/input.json','save/report.json','open/input.json','open/report.json')){
+    if(("$Kind/$Leaf") -cnotin @('save/input.json','save/report.json','open/input.json','open/report.json',
+                                'folder/warehouse','folder/population','folder/policy')){
        throw 'Unapproved path'
     }
     $file=[IO.Path]::Combine($spot,$Leaf)
     if([IO.Path]::GetFullPath($file) -cne $file){throw 'Invalid destination'}
     if($Kind -eq 'save' -and ([IO.File]::Exists($file) -or [IO.Directory]::Exists($file))){throw 'Output already exists'}
     if($Kind -eq 'open' -and ![IO.File]::Exists($file)){throw 'Missing catalog'}
+    if($Kind -eq 'folder' -and (!$ordinary -or $Leaf -cne $suite -or ![IO.Directory]::Exists($file))){
+        throw 'Missing saved exercise'
+    }
     $end=[datetime]::UtcNow.AddSeconds(12)
     $handle=[IntPtr]::Zero
     do {
@@ -459,6 +489,81 @@ function Test-Record {
     }while([datetime]::UtcNow -lt $until)
     Write-View ([ordered]@{status='record';digests=@($values|Sort-Object -Unique)})
 }
+function Test-SurfaceLifecycle {
+    Wait-Label 'S4 / EXTEND'
+    $initial=[TestWindow]::Frame($window)
+    $null=[TestWindow]::ShowWindowAsync($window,6)
+    $limit=[datetime]::UtcNow.AddSeconds(6)
+    while(![TestWindow]::IsIconic($window) -and [datetime]::UtcNow -lt $limit){Start-Sleep -Milliseconds 120}
+    if(![TestWindow]::IsIconic($window)){throw 'Minimize not confirmed'}
+    $null=[TestWindow]::ShowWindowAsync($window,9)
+    Start-Sleep -Milliseconds 800
+    $null=[TestWindow]::SetForegroundWindow($window)
+    Start-Sleep -Milliseconds 500
+    if(![TestWindow]::SizeTestWindow($window,$proc.Id)){throw 'Owned surface did not resize'}
+    Start-Sleep -Milliseconds 1050
+    Wait-Label 'S4 / EXTEND'
+    $small=[TestWindow]::Frame($window)
+    if($initial.Split('/')[0] -ceq $small.Split('/')[0]){throw 'Resize not observed'}
+    $null=[TestWindow]::ShowWindowAsync($window,3)
+    Start-Sleep -Milliseconds 850
+    $button=Get-StudyButton 'S5 Scale'
+    $bounds=$button.Current.BoundingRectangle
+    if($button.Current.IsOffscreen -or $bounds.Width -lt 15 -or $bounds.Height -lt 10){throw 'Missing pointer target'}
+    if(![TestWindow]::ClickStudy($window,$proc.Id,[int]($bounds.X+$bounds.Width/2),[int]($bounds.Y+$bounds.Height/2))){
+        throw 'Pointer messages unavailable'
+    }
+    Wait-Label 'S5 / SCALE'
+    $last=[TestWindow]::Frame($window)
+    if($last -ceq $initial){throw 'Surface unchanged'}
+    Write-View ([ordered]@{status='lifecycle';first=$initial;resized=$small;frame=$last;minimized=$true;route='S5 Scale'})
+}
+
+function Test-DecisionReview {
+    $identity=$env:NTW_REVIEW_ID
+    if($identity -cnotmatch '^[a-f0-9]{64}$'){throw 'Missing review binding'}
+    $landing=@{warehouse='S2 / EXPLAIN';population='S3 / COMPARE';policy='S4 / EXTEND'}[$suite]
+    $op=if($suite -ceq 'policy'){'Reopen case'}else{'Reopen'}
+    $confirmation=@{warehouse='Saved review';population='Saved bytes, result, map and next check verified.';policy='SOURCE'}[$suite]
+    $tag=if($suite -ceq 'policy'){'Input '+$identity.Substring(0,12)}else{$identity.Substring(0,16)}
+    Wait-Label $landing
+    Test-StudyFile $op 'folder' $suite $confirmation
+    Wait-Label $tag
+    if($suite -ceq 'warehouse'){Wait-Label 'Complete evaluation'}
+    $goal=@{warehouse='Warehouse';population='Cohort comparison';policy='Cloud and receivers'}[$suite]
+    $limit=[datetime]::UtcNow.AddSeconds(10)
+    do{
+        Start-Sleep -Milliseconds 550
+        $texts=@()
+        foreach($item in @(Get-StudyItems)){
+            try{
+                $v=$item.Current
+                if($v.ProcessId -eq $proc.Id -and $v.ControlType.ProgrammaticName -ceq 'ControlType.Text'){
+                    $text=([string]$v.Name -replace '\s+',' ').Trim()
+                    if($text){$texts+=$text}
+                }
+            }catch [Windows.Automation.ElementNotAvailableException]{}
+        }
+        $decision=''
+        if($suite -ceq 'policy'){
+            foreach($text in $texts){
+                if($text -cmatch '^Grade \u00B7 (Clear|Hold|Block)$'){$decision=$Matches[1]}
+            }
+        }else{
+            for($ix=0;$ix -lt $texts.Count-1;$ix++){
+                if($texts[$ix] -ceq $goal -and $texts[$ix+1] -cin @('Clear','Hold','Block')){
+                    $decision=$texts[$ix+1]
+                    break
+                }
+            }
+        }
+        $bound=($tag -cin $texts -and $goal -cin $texts)
+        if($decision -and $bound){break}
+    }while([datetime]::UtcNow -lt $limit)
+    Write-View ([ordered]@{status='decision';area=$suite;identity=$tag;label=$goal;bound=$bound;verdict=$decision;
+                 frame=[TestWindow]::Frame($window);headings=@($texts|Where-Object {$_ -cin @('Warehouse','Clear','Hold','Block','Isolation','Cohort comparison','Cloud and receivers','Compare policies','Population')})})
+    if(!$bound -or !$decision){throw 'No rendered verdict for the selected review'}
+}
 $exe=Join-Path $base 'NetworkTwin.exe'
 Write-View ([ordered]@{status='startup';mode=$expectedMode;desktop=(Get-ModuleSha $exe)
            bundled=@(@('opengl32.dll','libgallium_wgl.dll')|Where-Object {Test-Path -LiteralPath (Join-Path $base $_)})})
@@ -466,9 +571,13 @@ $trial=New-Object Diagnostics.ProcessStartInfo
 $trial.FileName=$exe
 $trial.WorkingDirectory=$spot
 $trial.UseShellExecute=$false
+$trial.EnvironmentVariables.Remove('NTW_REVIEW_ID')
 if($suite -in @('scale','room','save','open')){$trial.Arguments='--scale'}
-if($suite -ceq 'compare'){$trial.Arguments='--compare'}
-if($suite -ceq 'explain'){$trial.Arguments='--explain'}
+if($suite -in @('compare','population')){$trial.Arguments='--compare'}
+if($suite -in @('explain','warehouse')){$trial.Arguments='--explain'}
+if($suite -ceq 'timing'){$trial.Arguments='--native-vsync'}
+if($expectedMode -ceq 'software'){$trial.Arguments=('--glow '+$trial.Arguments).Trim()}
+Write-View ([ordered]@{status='arguments';arguments=$trial.Arguments})
 $trial.RedirectStandardOutput=$true
 $trial.RedirectStandardError=$true
 $proc=[Diagnostics.Process]::Start($trial)
@@ -499,6 +608,7 @@ try {
  Start-Sleep -Milliseconds 600
  $a=[Windows.Forms.SystemInformation]::VirtualScreen
  $screen=[ordered]@{mode=$env:NTW_MODE; status='window'; screen=@($a.Width,$a.Height)
+     graphics=@($proc.Modules|Where-Object {$_.ModuleName -in @('d3d12.dll','d3d10warp.dll','d3dcompiler_47.dll','dxgi.dll')}|ForEach-Object {$_.ModuleName.ToLowerInvariant()})
      name=$node.Current.Name; winTitle=[TestWindow]::Title($window); audioDevices=[TestWindow]::waveOutGetNumDevs(); dpi=[TestWindow]::GetDpiForWindow($window)
      active=([TestWindow]::GetForegroundWindow() -eq $window); session=$proc.SessionId
      renderer=@($proc.Modules|Where-Object { $_.ModuleName -in @('opengl32.dll','libgallium_wgl.dll') }|ForEach-Object {[ordered]@{name=$_.ModuleName;location=($_.FileName.StartsWith("$base\"));sha=(Get-ModuleSha $_.FileName)}})}
@@ -509,9 +619,13 @@ try {
     Wait-Label 'S4 / EXTEND'
     return
  }
- if($screen.renderer.Count -ne 2){throw 'Missing test renderer'}
+ if($expectedMode -ceq 'software' -and $screen.renderer.Count -ne 2){throw 'Missing test renderer'}
  $index=ConvertFrom-Json '{"S2":["Translation path","Compare policies","Restore policy","Decision strategy","Orders incident","Request timeline","Connection reuse","Joint capacity","Service delivery","Work order","Flow forecast"],"S3":["Cohort comparison","Saved questions","Inventory and intent","Port moves","Shared resources","Transitions","Decision strategy","Waves and recovery","Service history","Incident history","Guided investigation","Recipient ledger","Change review"],"S4":["Incident review","Recovery clock","Inventory cuts","Reader profiles","Operation receipts","Service evidence","Signal history","Coverage priorities","Cloud and receivers","Minimal replay","Client journeys"]}'
- if($suite -ceq 'routes'){
+ if($suite -ceq 'timing'){
+    Test-SurfaceLifecycle
+ }elseif($suite -cin @('warehouse','population','policy')){
+    Test-DecisionReview
+ }elseif($suite -ceq 'routes'){
     Wait-Label 'S4 / EXTEND'
     foreach($item in $index.S4){Invoke-StudyChoice 'S4' $item @($item)}
     Invoke-StudyChoice 'route' 'S5 Scale' @('S5 / SCALE')
@@ -585,6 +699,14 @@ try {
         Write-View @{status='forced-close'}
     }
  }
- if($proc.HasExited){Write-View @{status='exit';code=$proc.ExitCode}}
+ if($proc.HasExited){
+    $runtime=[string]$errors.Result
+    $markers=@([regex]::Matches($runtime,'(?m)^NT_RENDERER=(dx12-cpu|dx12-hardware|dx12-other|glow)\r?$') |
+        ForEach-Object {$_.Groups[1].Value})
+    $why=@([regex]::Matches($runtime,'NT_RENDERER_RETRY=dx12-to-glow reason=(adapter|device|surface|window-handle)') |
+        ForEach-Object {$_.Groups[1].Value})
+    Write-View ([ordered]@{status='presentation';selected=$markers;retried=$runtime.Contains('NT_RENDERER_RETRY=');reasons=$why})
+    Write-View @{status='exit';code=$proc.ExitCode}
+ }
  $proc.Dispose()
 }
