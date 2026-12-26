@@ -493,12 +493,25 @@ pub fn evaluate(doc: &Document, cfg: Settings, cancel: &AtomicBool) -> Result<Ou
                 candidate.review_identity_matches = false;
                 candidate.limits.push("The candidate's target incarnation differs from the baseline. The earlier requirement and approval do not carry forward.".into());
             }
-            let warehouse = Verdict::all(
-                changes
-                    .iter()
-                    .filter(|c| matches!(c.subject, flow::Subject::A | flow::Subject::B))
-                    .map(|c| c.after),
-            );
+            // Two individually possible paths can require opposite values of
+            // the same observation. Keep the common assignment until the last
+            // required path has been checked, including for the subtotal.
+            let joint = |required: fn(flow::Subject) -> bool| {
+                Verdict::across(candidate.worlds.iter().map(|world| {
+                    Verdict::all(changes.iter().filter(|c| required(c.subject)).map(|c| {
+                        if !c.same_question {
+                            return Verdict::Hold;
+                        }
+                        world
+                            .traces
+                            .iter()
+                            .find(|t| t.subject == c.subject)
+                            .map_or(Verdict::Hold, |t| t.result)
+                    }))
+                }))
+            };
+            let warehouse = joint(|s| matches!(s, flow::Subject::A | flow::Subject::B));
+            let mandatory = joint(|_| true);
             let isolation = changes
                 .iter()
                 .find(|c| c.subject == flow::Subject::X)
@@ -507,18 +520,6 @@ pub fn evaluate(doc: &Document, cfg: Settings, cancel: &AtomicBool) -> Result<Ou
             let predicate_equivalence = flow::joint_equivalence(&baseline, &candidate, &changes);
             let same_support = baseline.prerequisites == candidate.prerequisites
                 && baseline.card == candidate.card;
-            let mandatory = Verdict::across(candidate.worlds.iter().map(|w| {
-                Verdict::all(changes.iter().map(|c| {
-                    if c.same_question {
-                        w.traces
-                            .iter()
-                            .find(|t| t.subject == c.subject)
-                            .map_or(Verdict::Hold, |t| t.result)
-                    } else {
-                        Verdict::Hold
-                    }
-                }))
-            }));
             let scope=if same_support{"Only the policy evidence varies. All four modeled obligations are required."}
                 else{"Supporting evidence or the population differs. A changed subject cannot inherit its previous result."}.to_owned();
             (

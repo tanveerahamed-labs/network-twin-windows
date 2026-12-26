@@ -27,6 +27,8 @@ mod capture;
 mod compare;
 mod explain;
 mod extend;
+#[cfg(windows)]
+mod graphics;
 mod menus;
 mod paint;
 mod plain;
@@ -2056,8 +2058,7 @@ fn pending_indicator(ui: &mut Ui) {
 }
 
 impl eframe::App for App {
-    // Glow clears the whole window before drawing its panels. Use that
-    // pass for the opaque workspace background, including while loading.
+    // Keep the same opaque background during loading on both renderers.
     fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
         PAPER.to_normalized_gamma_f32()
     }
@@ -2377,17 +2378,24 @@ fn main() -> eframe::Result {
         twin_runtime::single_processor_mask(),
         std::env::args_os().skip(1).any(|a| a == "--native-vsync"),
     );
-    let native = eframe::NativeOptions {
-        viewport,
-        vsync: !paced,
-        renderer: eframe::Renderer::Glow,
-        ..Default::default()
-    };
-    eframe::run_native(
-        PRODUCT,
-        native,
-        Box::new(move |cc| Ok(Box::new(App::start(cc, paced)))),
-    )
+    #[cfg(windows)]
+    {
+        graphics::run(viewport, paced)
+    }
+    #[cfg(not(windows))]
+    {
+        let native = eframe::NativeOptions {
+            viewport,
+            vsync: !paced,
+            renderer: eframe::Renderer::Glow,
+            ..Default::default()
+        };
+        eframe::run_native(
+            PRODUCT,
+            native,
+            Box::new(move |cc| Ok(Box::new(App::start(cc, paced)))),
+        )
+    }
 }
 
 #[cfg(test)]

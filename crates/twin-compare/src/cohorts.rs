@@ -341,6 +341,17 @@ impl World {
     fn find(&self, key: &Subject) -> Option<&Observation> {
         self.observations.iter().find(|o| &o.key == key)
     }
+
+    fn selected(&self) -> usize {
+        self.observations.iter().filter(|o| o.selected).count()
+    }
+
+    fn possible(&self) -> usize {
+        self.observations
+            .iter()
+            .filter(|o| o.selected || o.selection_uncertain)
+            .count()
+    }
 }
 
 #[derive(Debug, Clone, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -990,22 +1001,9 @@ fn cell(
             observations,
         });
     }
-    let counts = result
-        .worlds
-        .iter()
-        .map(|w| w.observations.iter().filter(|o| o.selected).count());
-    result.count_lower = counts.clone().min().unwrap_or(0);
+    result.count_lower = result.worlds.iter().map(World::selected).min().unwrap_or(0);
     if coverage.complete() {
-        result.count_upper = result
-            .worlds
-            .iter()
-            .map(|w| {
-                w.observations
-                    .iter()
-                    .filter(|o| o.selected || o.selection_uncertain)
-                    .count()
-            })
-            .max();
+        result.count_upper = result.worlds.iter().map(World::possible).max();
     }
     for group in rows {
         let row = group[0];

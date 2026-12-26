@@ -102,6 +102,7 @@ pub(super) struct State {
     pub versions: BTreeSet<String>,
     pub custody: Custody,
     pub transfers: Handoffs,
+    versioned_queue: bool,
 }
 impl State {
     pub fn new(scope: &Scope) -> Self {
@@ -124,6 +125,7 @@ impl State {
                 .collect(),
             custody: Custody::new(&scope.profile),
             transfers: Handoffs::default(),
+            versioned_queue: false,
         }
     }
     pub fn missing(&self, covered: u64) -> Result<BTreeSet<String>> {
@@ -335,15 +337,34 @@ impl State {
             r["epoch"] == auth.epoch && disk::objects(cmd)? == r["objects"],
             "REPLAY_BINDING"
         );
-        self.apply(
+        let rules = queue_rules(&self.scope, r)?;
+        ensure!(
+            !self.versioned_queue || rules == QueueRules::Current,
+            "QUEUE_POLICY"
+        );
+        self.transition(
             cmd,
             &auth,
             n(r, "end")?,
             s(r, "marker")?,
             n(r, "covered_before")?,
-        )
+            rules,
+        )?;
+        self.versioned_queue = rules == QueueRules::Current;
+        Ok(())
     }
     pub fn apply(&mut self, cmd: &V, a: &Auth, end: u64, marker: &str, covered: u64) -> Result<()> {
+        self.transition(cmd, a, end, marker, covered, QueueRules::Current)
+    }
+    fn transition(
+        &mut self,
+        cmd: &V,
+        a: &Auth,
+        end: u64,
+        marker: &str,
+        covered: u64,
+        rules: QueueRules,
+    ) -> Result<()> {
         self.auth(a)?;
         let kind = s(cmd, "kind")?;
         let file = self.scope.profile == "file";
@@ -399,6 +420,9 @@ impl State {
             "cancel" => {
                 fields(cmd, &["kind"])?;
                 ensure!(self.cancel.is_none(), "ALREADY_CANCELED");
+                if self.scope.profile == "transfer" {
+                    self.transfers.cancel(end, marker, rules);
+                }
                 self.cancel = Some(end);
             }
             "revoke" | "control" => {
@@ -522,7 +546,7 @@ impl State {
             }
             "reserve" | "capacity" | "queue" | "accept" | "abort" | "cancel_job" | "finish" => {
                 ensure!(self.scope.profile == "transfer", "TRANSFER_PROFILE");
-                self.transfers.apply(cmd, a, end, marker, covered)?;
+                self.transfers.apply(cmd, a, end, marker, covered, rules)?;
             }
             "pin" | "hold" | "renew" | "expire" | "delete" | "retire" | "reclaim" | "block"
             | "manifest_gap" | "replace" => {

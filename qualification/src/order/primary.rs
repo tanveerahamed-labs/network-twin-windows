@@ -76,14 +76,16 @@ fn before_append_refusal(proof: &V, ticket: &V, tick: u64, code: &str) -> Result
     let kind = match code {
         "GRANT_EXPIRED" | "LEASE_EXPIRED" => "expiry-rejection",
         "REPAIR_PENDING" | "REPAIR_REQUIRED" => "repair-rejection",
+        "QUEUE_POLICY" => "queue-upgrade-rejection",
         _ => bail!("UNKNOWN_REFUSAL"),
     };
-    let rejection = seal(
-        json!({"type":kind,"scope":proof["scope"],"ticket_stamp":ticket["stamp"],
+    let mut receipt = json!({"type":kind,"scope":proof["scope"],"ticket_stamp":ticket["stamp"],
          "proof_stamp":proof["stamp"],"epoch":proof["epoch"],"reason":code,"tick":tick,
-         "tip":proof["tip"],"tip_hash":proof["tip_hash"]}),
-        "stamp",
-    )?;
+         "tip":proof["tip"],"tip_hash":proof["tip_hash"]});
+    if code == "QUEUE_POLICY" {
+        receipt["legacy_ticket"] = ticket.clone();
+    }
+    let rejection = seal(receipt, "stamp")?;
     Ok(json!({"ok":false,"code":code,"rejection":rejection}))
 }
 
@@ -260,18 +262,25 @@ impl Primary {
         }
         let mut check_state = self.state.clone();
         check_state.apply(cmd, a, self.log.end + 1, EMPTY, covered)?;
+        if self.log.scope.profile == "transfer" {
+            let steps = check_state.transfers.settlement_steps();
+            let publication =
+                usize::from(steps > 0 && steps >= self.state.transfers.settlement_steps());
+            self.log.require_frames(1 + steps + publication)?;
+        }
         let objects = disk::objects(cmd)?;
         if matches!(s(cmd, "kind")?, "assign" | "consume") {
             let input = disk::file_input()?;
             ensure!(objects[0]["sha256"] == sha(&input), "INPUT_IDENTITY");
         }
         disk::place(&objects, Some((cmd, &self.state.versions)))?;
-        let intent = seal(
-            json!({"type":"intent","scope":self.log.scope,"auth":a,"epoch":a.epoch,
+        let mut intent = json!({"type":"intent","scope":self.log.scope,"auth":a,"epoch":a.epoch,
             "begin":self.log.end,"prev":self.log.last,"cmd":cmd,"objects":objects,
-            "covered_before":covered,"covered_hash":q["proof"]["covered_hash"]}),
-            "stamp",
-        )?;
+            "covered_before":covered,"covered_hash":q["proof"]["covered_hash"]});
+        if self.log.scope.profile == "transfer" {
+            intent["queue_policy"] = json!(QUEUE_POLICY);
+        }
+        let intent = seal(intent, "stamp")?;
         Ok(reply("STAGED", json!({"intent":intent})))
     }
     fn commit(&mut self, q: &V, a: &Auth, covered: u64) -> Result<V> {
@@ -305,9 +314,18 @@ impl Primary {
                 "UNSETTLED_WORK"
             );
         }
-        let r=self.log.event(json!({"type":"transaction","scope":self.log.scope,"epoch":a.epoch,
+        // The locked primary and the pending ticket still agree on the
+        // exact unadvanced tip. Never issue this receipt after an append.
+        if queue_rules(&self.log.scope, t)? == QueueRules::Historic {
+            return before_append_refusal(&q["proof"], ticket, a.tick, "QUEUE_POLICY");
+        }
+        let mut event = json!({"type":"transaction","scope":self.log.scope,"epoch":a.epoch,
             "auth":a,"stage_tick":stage_tick,"cmd":cmd,"objects":t["objects"],"covered_before":covered,
-            "covered_hash":t["covered_hash"],"ticket_stamp":ticket["stamp"],"ticket_position":n(ticket,"position")?}))?;
+            "covered_hash":t["covered_hash"],"ticket_stamp":ticket["stamp"],"ticket_position":n(ticket,"position")?});
+        if let Some(policy) = t.get("queue_policy") {
+            event["queue_policy"] = policy.clone();
+        }
+        let r = self.log.event(event)?;
         let mut next = self.state.clone();
         if let Err(failure) = next.replay(&r) {
             if let Some(code) = replay_expiry(cmd, &self.records, stage_tick, a.tick, &failure)? {

@@ -363,6 +363,97 @@ fn repair_uses_guaranteed_population_size_and_the_exact_failed_key() {
 }
 
 #[test]
+fn a_deficit_is_proved_per_compatible_capture_pair() -> Result<()> {
+    let mut input = example("baseline")?;
+    input.question.minimum = 2;
+    for (cap, side) in [(&mut input.a, true), (&mut input.b, false)] {
+        let mut extra = row(cap).clone();
+        extra.key.id = "R".into();
+        extra.witness = "second-seat".into();
+        extra.member_if = Condition::When {
+            variable: "season".into(),
+            equals: side,
+        };
+        page(cap).rows.push(extra);
+    }
+    let opposed = evaluate(&input)?;
+    assert_eq!(opposed.decision, Verdict::Block);
+    for c in &opposed.cells {
+        assert_eq!((c.count_lower, c.count_upper), (1, Some(2)));
+    }
+    let status = |r: &Report, id: &str| r.findings.iter().find(|f| f.id == id).unwrap().verdict;
+    assert_eq!(status(&opposed, "cohort.population"), Verdict::Block);
+    assert_eq!(status(&opposed, "cohort.joint"), Verdict::Block);
+
+    let aligned = page(&mut input.a).rows[1].member_if.clone();
+    page(&mut input.b).rows[1].member_if = aligned;
+    assert_eq!(evaluate(&input)?.decision, Verdict::Hold);
+    for cap in [&mut input.a, &mut input.b] {
+        page(cap).rows.pop();
+    }
+    let deficit = evaluate_equivalence(&input)?;
+    assert_eq!(status(&deficit, "cohort.population"), Verdict::Block);
+    assert_eq!(status(&deficit, "cohort.paired"), Verdict::Hold);
+    assert_eq!(deficit.decision, Verdict::Block);
+    input.b.inventory = None;
+    assert_eq!(evaluate(&input)?.decision, Verdict::Block);
+    page(&mut input.a).last = false;
+    assert_eq!(evaluate(&input)?.decision, Verdict::Hold);
+    Ok(())
+}
+
+#[test]
+fn the_question_owns_the_minimum_and_its_expiry() -> Result<()> {
+    for case in ["baseline", "conflicting-rules"] {
+        let mut input = example(case)?;
+        input.question.minimum = 2;
+        let mut extra = row(&mut input.a).clone();
+        extra.key.id = "extra".into();
+        extra.witness = "obs-extra".into();
+        page(&mut input.a).rows.push(extra);
+        if case == "baseline" {
+            input.b.rules.clear();
+        }
+        let report = evaluate(&input)?;
+        assert!(matches!(
+            report.cells[3].policy,
+            Policy::NoActiveRule | Policy::Conflict
+        ));
+        assert_eq!(report.decision, Verdict::Block);
+        page(&mut input.b).last = false;
+        assert_eq!(evaluate(&input)?.decision, Verdict::Hold);
+        input.question.expires_utc = input.b.root.utc_seconds;
+        page(&mut input.a).rows.pop();
+        assert_eq!(evaluate(&input)?.decision, Verdict::Hold);
+    }
+    Ok(())
+}
+
+#[test]
+fn contested_membership_at_the_minimum_is_not_a_closed_deficit() -> Result<()> {
+    let mut input = example("baseline")?;
+    input.question.minimum = 2;
+    for cap in [&mut input.a, &mut input.b] {
+        let mut candidate = row(cap).clone();
+        candidate.key.id = "contested".into();
+        candidate.witness = "observation-west".into();
+        page(cap).rows.push(candidate.clone());
+        candidate.role = Role::Staff;
+        candidate.witness = "observation-east".into();
+        page(cap).rows.push(candidate);
+    }
+    let r = evaluate(&input)?;
+    assert_eq!(r.decision, Verdict::Hold);
+    assert_eq!(
+        (r.cells[3].count_lower, r.cells[3].count_upper),
+        (1, Some(2))
+    );
+    input.question.minimum = 3;
+    assert_eq!(evaluate(&input)?.decision, Verdict::Block);
+    Ok(())
+}
+
+#[test]
 fn duplicate_rows_are_idempotent_and_conflicts_are_local() {
     let mut i = example("changed-selector").unwrap();
     let y = row(&mut i.a).clone();

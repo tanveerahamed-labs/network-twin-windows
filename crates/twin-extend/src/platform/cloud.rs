@@ -160,7 +160,6 @@ fn inspect<'a>(scope: &Scope, lane: Lane, rows: &[Row<'a>]) -> Result<Evidence<'
     let named_target = gaps.is_empty();
     let mut devices = Vec::new();
     let mut claims = Vec::new();
-    let mut denied = BTreeSet::new();
     let mut unrelated = 0;
     let mut witnesses = Vec::new();
     for &(index, row) in rows {
@@ -196,9 +195,6 @@ fn inspect<'a>(scope: &Scope, lane: Lane, rows: &[Row<'a>]) -> Result<Evidence<'
         if row.observer == Observer::Device {
             devices.push((index, row));
             gaps.extend(row.missing());
-            if row.route_policy == Some(false) || row.interface_security == Some(false) {
-                denied.insert(row.id.as_str());
-            }
         }
     }
     if devices.is_empty() {
@@ -209,7 +205,7 @@ fn inspect<'a>(scope: &Scope, lane: Lane, rows: &[Row<'a>]) -> Result<Evidence<'
         witnesses,
         claims,
         gaps,
-        denied,
+        denied: BTreeSet::new(),
         unrelated,
     })
 }
@@ -244,6 +240,40 @@ fn list<T: AsRef<str> + Ord>(values: &BTreeSet<T>) -> String {
 }
 
 impl Evidence<'_> {
+    // Only admitted devices can contradict an effective allow bit. Resolve
+    // the two fields separately, even if the same cut appears on both legs.
+    fn resolve_policy(&mut self, peer: &Self) {
+        let mut peer_sources = BTreeSet::new();
+        for &(_, row) in &self.devices {
+            let mut route_disputed = false;
+            let mut interface_disputed = false;
+            for &(index, other) in self.devices.iter().chain(&peer.devices) {
+                if row.scope == other.scope {
+                    let route = disagree(&row.route_policy, &other.route_policy);
+                    let interface = disagree(&row.interface_security, &other.interface_security);
+                    route_disputed |= route;
+                    interface_disputed |= interface;
+                    if row.lane != other.lane && (route || interface) {
+                        peer_sources.insert(index);
+                    }
+                }
+            }
+            if route_disputed {
+                self.gaps.insert("conflicting route policy");
+            }
+            if interface_disputed {
+                self.gaps.insert("conflicting interface security");
+            }
+            if (row.route_policy == Some(false) && !route_disputed)
+                || (row.interface_security == Some(false) && !interface_disputed)
+            {
+                self.denied.insert(row.id.as_str());
+            }
+        }
+        self.witnesses
+            .extend(peer_sources.into_iter().map(|i| format!("{ROWS}/{i}")));
+    }
+
     fn add_lane(&self, report: &mut Assessment, lane: Lane) {
         let (name, reason, title) = match lane {
             Lane::Primary => ("primary", "cloud-primary", "Primary effective path"),
@@ -316,8 +346,10 @@ pub(super) fn evaluate(case: &Cloud) -> Result<Assessment> {
     unique(case.observations.iter().map(|row| row.id.as_str()))?;
     let mut rows = case.observations.iter().enumerate().collect::<Vec<_>>();
     rows.sort_unstable_by_key(|(_, row)| &row.id);
-    let primary = inspect(&case.primary, Lane::Primary, &rows)?;
-    let fallback = inspect(&case.fallback, Lane::Fallback, &rows)?;
+    let mut primary = inspect(&case.primary, Lane::Primary, &rows)?;
+    let mut fallback = inspect(&case.fallback, Lane::Fallback, &rows)?;
+    primary.resolve_policy(&fallback);
+    fallback.resolve_policy(&primary);
     let mut report = Assessment::new(
         Decision::Clear,
         "Do the two effective paths have distinct overlay, tunnel and underlay dependencies?",
@@ -447,6 +479,8 @@ pub(super) fn evaluate(case: &Cloud) -> Result<Assessment> {
         Decision::Hold if different_versions => "Supply two separately identified attachments and effective observations for the same service cut.",
         Decision::Hold if primary.gaps.contains("read authority") || fallback.gaps.contains("read authority") =>
             "Supply matching records with explicit read authority for the named scope and revision.",
+        Decision::Hold if !conflicts.is_empty() =>
+            "Reconcile the conflicting observations at each named revision and recheck both paths.",
         Decision::Hold if !primary.gaps.is_empty() || !fallback.gaps.is_empty() =>
             "Supply the missing device scope, coverage or effective state for the named cut.",
         Decision::Hold => "Reconcile the controller and device records for each path at the same revision.",

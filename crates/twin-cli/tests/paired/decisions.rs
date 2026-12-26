@@ -86,6 +86,16 @@ fn warehouse(key_b: &str, polarity_b: bool, reverse: bool) -> Value {
         assert_eq!(row["same_question"], true);
         assert_eq!(row["after"], "hold");
         assert!(row["selected_pair"].is_array());
+        assert_eq!(row["selected_pair"][0], 0);
+        assert_eq!(row["first_stage"], "Proxy adjacency");
+        let index = row["selected_pair"][1].as_u64().unwrap() as usize;
+        let trace = result["candidate"]["worlds"][index]["traces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["subject"] == subject)
+            .unwrap();
+        assert_eq!(trace["result"], "block");
     }
     assert_eq!(result["isolation"], "clear");
     result.clone()
@@ -280,7 +290,9 @@ fn opposed_device_evidence_is_retained_in_both_orders() {
 fn a_disputed_field_does_not_clear_a_separate_failure() {
     for (lane, overall) in [
         cloud("route_policy", true, true, false),
+        cloud("route_policy", true, false, false),
         cloud("interface_security", false, false, true),
+        cloud("interface_security", false, true, true),
     ] {
         assert_eq!(overall, "block");
         assert_eq!(lane, "hold");

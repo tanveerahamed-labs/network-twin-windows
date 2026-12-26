@@ -359,6 +359,22 @@ fn reason(key: &Subject, comparison: &Comparison, verdict: Verdict) -> String {
     }
 }
 
+fn population_verdict(cell: &Cell, world: &World, minimum: usize) -> Verdict {
+    if !cell.coverage.complete() || cell.policy == Policy::ExpiredQuestion {
+        return Verdict::Hold;
+    }
+    // Zero targets have no applicable check. Disputed membership may still
+    // fill a positive shortfall, but a closed upper bound cannot grow.
+    match world.selected() {
+        0 => Verdict::Hold,
+        n if n >= minimum && matches!(cell.policy, Policy::Applied { .. }) => Verdict::Clear,
+        // The saved question supplies the minimum independently of which
+        // inherited rule applies to a subject.
+        _ if world.possible() < minimum => Verdict::Block,
+        _ => Verdict::Hold,
+    }
+}
+
 pub(super) fn assess(
     q: &Question,
     a: &Cell,
@@ -373,21 +389,22 @@ pub(super) fn assess(
     let mut paired_status = vec![];
     let mut results = BTreeMap::<Subject, Vec<Verdict>>::new();
     for (wa, wb) in a.worlds.iter().zip(&b.worlds) {
-        let count = |w: &World| w.observations.iter().filter(|o| o.selected).count();
-        let covered = a.coverage.complete()
-            && b.coverage.complete()
-            && count(wa) >= q.minimum as usize
-            && count(wb) >= q.minimum as usize
-            && matches!(a.policy, Policy::Applied { .. })
-            && matches!(b.policy, Policy::Applied { .. });
-        let scope_status = if covered {
-            Verdict::Clear
-        } else {
+        let scope_status = if b.policy == Policy::ExpiredQuestion {
             Verdict::Hold
+        } else {
+            Verdict::all([
+                population_verdict(a, wa, q.minimum as usize),
+                population_verdict(b, wb, q.minimum as usize),
+            ])
         };
         population_status.push(scope_status);
         let mut obligations = vec![scope_status];
-        let mut pairs = vec![scope_status];
+        // Too few subjects fails the minimum, not necessarily equivalence.
+        let mut pairs = vec![if scope_status == Verdict::Clear {
+            Verdict::Clear
+        } else {
+            Verdict::Hold
+        }];
         for key in &population {
             let mut v = subject_verdict(q, a, b, key, wa, wb);
             if require_equivalence {
@@ -404,20 +421,32 @@ pub(super) fn assess(
     let decision = Verdict::across(joint);
     let witnesses = vec![a.root.id.clone(), b.root.id.clone()];
     let scope_verdict = Verdict::across(population_status);
+    let counts = |cell: &Cell| match cell.count_upper {
+        Some(max) if max == cell.count_lower => max.to_string(),
+        Some(max) => format!("{} to {max}", cell.count_lower),
+        None => format!("at least {} (open)", cell.count_lower),
+    };
     findings.push(Finding::new(
         "cohort.population",
         &q.id,
         "Population",
         scope_verdict,
-        format!(
-            "A2 {:?} and B2 {:?}. Guaranteed counts {} and {}. Minimum {}. Rules {:?} and {:?}.",
-            a.coverage, b.coverage, a.count_lower, b.count_lower, q.minimum, a.policy, b.policy
-        ),
-        witnesses.clone(),
-        if scope_verdict == Verdict::Hold {
-            "Verify both scopes, stable pages, minimum population and current inherited rule."
+        if scope_verdict == Verdict::Block {
+            format!(
+                "In every paired assignment A2 or B2 has a closed population below the minimum of {}. The failing side can vary. A2 {:?}, count {}, rule {:?}. B2 {:?}, count {}, rule {:?}.",
+                q.minimum, a.coverage, counts(a), a.policy, b.coverage, counts(b), b.policy
+            )
         } else {
-            "Retain both dated inventories."
+            format!(
+                "A2 {:?} and B2 {:?}. Guaranteed counts {} and {}. Minimum {}. Rules {:?} and {:?}.",
+                a.coverage, b.coverage, a.count_lower, b.count_lower, q.minimum, a.policy, b.policy
+            )
+        },
+        witnesses.clone(),
+        match scope_verdict {
+            Verdict::Block => "Review the undersized populations against the saved minimum before accepting the comparison.",
+            Verdict::Hold => "Verify both scopes, stable pages, minimum population and current inherited rule.",
+            Verdict::Clear => "Retain both dated inventories.",
         },
     ));
     if require_equivalence {

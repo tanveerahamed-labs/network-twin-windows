@@ -2,11 +2,39 @@
 //! No executor needs to dequeue a child in order to release its source credit.
 use super::*;
 
+const ROWS: usize = 128;
+const IDS: [&str; 6] = ["job", "id", "source", "arrival", "child", "credit"];
+
 #[derive(Clone, Debug, Default)]
 pub(super) struct Handoffs {
     rows: BTreeMap<String, Transfer>,
-    waiting: BTreeMap<String, (String, u64)>,
+    waiting: BTreeMap<String, Wait>,
+    withdrawn: BTreeMap<String, Withdrawal>,
+    canceled_at: Option<u64>,
     limits: Option<[usize; 2]>,
+}
+
+#[derive(Clone, Debug)]
+struct Wait {
+    direction: String,
+    since: u64,
+    last: u64,
+    turns: u64,
+}
+
+#[derive(Clone, Debug)]
+struct Withdrawal {
+    wait: Wait,
+    end: u64,
+    marker: String,
+}
+
+impl Withdrawal {
+    fn status(&self, key: &str, covered: u64) -> V {
+        json!({"id":key,"direction":self.wait.direction,"queued_end":self.wait.since,
+            "terminal_end":self.end, "terminal_marker":self.marker,"covered":self.end<=covered,
+            "outcome":"withdrawn","child_state":"none","executions":0})
+    }
 }
 #[derive(Clone, Debug)]
 struct Transfer {
@@ -58,6 +86,72 @@ fn direction(value: &V) -> Result<&str> {
 }
 
 impl Handoffs {
+    // Waiting IDs own a future row, not a receiving slot or an execution.
+    // A withdrawn ID stays terminal across retries, just like an aborted pair.
+    fn room_for_new_id(&self) -> bool {
+        self.used_ids() < ROWS
+    }
+    fn used_ids(&self) -> usize {
+        self.rows.len() + self.waiting.len() + self.withdrawn.len()
+    }
+    pub fn settlement_steps(&self) -> usize {
+        let restore = self
+            .waiting
+            .values()
+            .any(|w| self.capacity()[usize::from(w.direction == "AB")] == 0);
+        // One capacity command can restore both lanes. Completing a wait
+        // uses reserve, accept, finish. Abort and withdrawal cost no more.
+        usize::from(restore)
+            + 3 * self.waiting.len()
+            + self
+                .rows
+                .values()
+                .map(|t| {
+                    if t.live() {
+                        2
+                    } else {
+                        usize::from(t.child_state == "queued")
+                    }
+                })
+                .sum::<usize>()
+    }
+    fn withdraw(&mut self, key: &str, end: u64, marker: &str) -> Result<()> {
+        let wait = self.waiting.remove(key).context("NO_TRANSFER")?;
+        self.withdrawn.insert(
+            key.to_owned(),
+            Withdrawal {
+                wait,
+                end,
+                marker: marker.into(),
+            },
+        );
+        Ok(())
+    }
+    pub fn cancel(&mut self, end: u64, marker: &str, rules: QueueRules) {
+        self.canceled_at = Some(end);
+        // The old cancel fenced admission only. A surviving wait in such a
+        // prefix requires a new, explicit abort, never a backdated outcome.
+        if rules == QueueRules::Historic {
+            return;
+        }
+        for (key, wait) in std::mem::take(&mut self.waiting) {
+            self.withdrawn.insert(
+                key,
+                Withdrawal {
+                    wait,
+                    end,
+                    marker: marker.into(),
+                },
+            );
+        }
+        for t in self
+            .rows
+            .values_mut()
+            .filter(|t| t.live() || t.child_state == "queued")
+        {
+            t.cancel.get_or_insert(end);
+        }
+    }
     fn capacity(&self) -> [usize; 2] {
         self.limits.unwrap_or([2, 2])
     }
@@ -92,13 +186,20 @@ impl Handoffs {
         let queued = self
             .waiting
             .iter()
-            .map(|(key, (_, turns))| (key, *turns))
+            .map(|(key, wait)| (key, wait.turns))
             .collect::<BTreeMap<_, _>>();
         let [a, b] = self.capacity();
         let [to_a, to_b] = self.occupied();
-        json!({"sources":active("source"),"arrivals":active("arrival"),"children":children,
+        let mut status = json!({"sources":active("source"),"arrivals":active("arrival"),"children":children,
             "queued":queued,"capacity":{"A":a,"B":b},"ordinary":{"A":to_b,"B":to_a},
-            "pending":pending,"transfers":self.rows.len()})
+            "pending":pending,"transfers":self.rows.len()});
+        if !self.withdrawn.is_empty() {
+            status["withdrawn"] = json!(self.withdrawn.keys().collect::<Vec<_>>());
+        }
+        if !self.waiting.is_empty() || !self.withdrawn.is_empty() {
+            status["remaining_ids"] = json!(ROWS.saturating_sub(self.used_ids()));
+        }
+        status
     }
     pub fn query(&self, q: &V, covered: u64) -> Result<V> {
         if q["op"] == "ledger" {
@@ -117,7 +218,24 @@ impl Handoffs {
                 json!({"rows":rows,"next":(after<self.rows.len()).then_some(after),"total":self.rows.len()}),
             ));
         }
-        let row = self.rows.get(id(q, "id")?).context("NO_TRANSFER")?;
+        let key = id(q, "id")?;
+        if let Some(wait) = self.waiting.get(key) {
+            return Ok(reply(
+                "TRANSFER",
+                json!({"transfer":{
+                    "id":key,"direction":wait.direction,"queued_end":wait.since,
+                    "turns":wait.turns,"covered":wait.last<=covered,
+                    "outcome":"waiting","executions":0,
+                }}),
+            ));
+        }
+        if let Some(closed) = self.withdrawn.get(key) {
+            return Ok(reply(
+                "TRANSFER",
+                json!({"transfer":closed.status(key,covered)}),
+            ));
+        }
+        let row = self.rows.get(key).context("NO_TRANSFER")?;
         Ok(reply("TRANSFER", json!({"transfer":row.status(covered)})))
     }
     pub fn repeat(&self, cmd: &V, covered: u64) -> Result<Option<V>> {
@@ -128,7 +246,17 @@ impl Handoffs {
         ) {
             return Ok(None);
         }
-        let Some(row) = self.rows.get(id(cmd, "id")?) else {
+        let key = id(cmd, "id")?;
+        if kind == "abort"
+            && let Some(closed) = self.withdrawn.get(key)
+        {
+            fields(cmd, &["kind", "id"])?;
+            return Ok(Some(reply(
+                "EXISTING",
+                json!({"transfer":closed.status(key,covered)}),
+            )));
+        }
+        let Some(row) = self.rows.get(key) else {
             return Ok(None);
         };
         if kind != "reserve" {
@@ -146,7 +274,7 @@ impl Handoffs {
         };
         Ok(known.then(|| reply("EXISTING", json!({"transfer":row.status(covered)}))))
     }
-    fn reserve(&mut self, cmd: &V, end: u64, covered: u64) -> Result<()> {
+    fn reserve(&mut self, cmd: &V, end: u64, covered: u64, rules: QueueRules) -> Result<()> {
         fields(
             cmd,
             &[
@@ -164,8 +292,12 @@ impl Handoffs {
         let key = id(cmd, "id")?;
         let direction = direction(cmd)?;
         let dest = usize::from(direction == "AB");
+        let prior = self.waiting.get(key);
+        ensure!(!self.withdrawn.contains_key(key), "WAIT_TERMINAL");
         ensure!(
-            !self.rows.contains_key(key) && self.rows.len() < 128,
+            !self.rows.contains_key(key)
+                && self.rows.len() < ROWS
+                && (rules == QueueRules::Historic || prior.is_some() || self.room_for_new_id()),
             "RESERVATION_LIMIT"
         );
         ensure!(
@@ -174,12 +306,31 @@ impl Handoffs {
         );
         let mut unique = BTreeSet::new();
         let parent = cmd.get("parent").map(|_| id(cmd, "parent")).transpose()?;
-        let ids = ["job", "id", "source", "arrival", "child", "credit"];
-        for field in ids {
+        if let Some(wait) = prior {
+            ensure!(wait.direction == direction, "QUEUE_BINDING");
+        }
+        if rules == QueueRules::Current {
+            // The first admission position survives retries and recovery.
+            // Only block arrivals at this destination, never the opposite leg.
+            ensure!(
+                !self
+                    .waiting
+                    .values()
+                    .any(|w| w.direction == direction && prior.is_none_or(|p| w.since < p.since)),
+                "QUEUE_ORDER"
+            );
+        }
+        for field in IDS {
             let value = id(cmd, field)?;
             ensure!(unique.insert(value), "IDENTITY_COLLISION");
+            if rules == QueueRules::Current && field != "id" {
+                ensure!(
+                    !self.waiting.contains_key(value) && !self.withdrawn.contains_key(value),
+                    "IDENTITY_COLLISION"
+                );
+            }
             for (prev, t) in &self.rows {
-                for old in ids {
+                for old in IDS {
                     if value != t.name(old) {
                         continue;
                     }
@@ -189,9 +340,6 @@ impl Handoffs {
                     ensure!(loan || shared_job, "IDENTITY_COLLISION");
                 }
             }
-        }
-        if let Some((waiting, _)) = self.waiting.get(key) {
-            ensure!(waiting == direction, "QUEUE_BINDING");
         }
         if let Some(borrow) = parent {
             let t = self.rows.get_mut(borrow).context("LOAN_SOURCE")?;
@@ -229,6 +377,7 @@ impl Handoffs {
         end: u64,
         marker: &str,
         covered: u64,
+        rules: QueueRules,
     ) -> Result<()> {
         let kind = s(cmd, "kind")?;
         if matches!(kind, "reserve" | "queue" | "accept") {
@@ -261,14 +410,41 @@ impl Handoffs {
                     self.waiting.len() < 8 || self.waiting.contains_key(key),
                     "SCHEDULER_LIMIT"
                 );
-                let entry = self.waiting.entry(key.into()).or_insert((d.to_string(), 0));
-                ensure!(entry.0 == d && entry.1 < 3, "SCHEDULER_INCOMPLETE");
-                entry.1 += 1;
+                if rules == QueueRules::Current {
+                    ensure!(!self.withdrawn.contains_key(key), "WAIT_TERMINAL");
+                    ensure!(
+                        self.waiting.contains_key(key) || self.room_for_new_id(),
+                        "RESERVATION_LIMIT"
+                    );
+                    ensure!(
+                        !self
+                            .rows
+                            .values()
+                            .any(|t| IDS.iter().any(|field| t.name(field) == key)),
+                        "IDENTITY_COLLISION"
+                    );
+                }
+                let entry = self.waiting.entry(key.into()).or_insert_with(|| Wait {
+                    direction: d.into(),
+                    since: end,
+                    last: end,
+                    turns: 0,
+                });
+                ensure!(
+                    entry.direction == d && entry.turns < 3,
+                    "SCHEDULER_INCOMPLETE"
+                );
+                entry.turns += 1;
+                entry.last = end;
             }
-            "reserve" => self.reserve(cmd, end, covered)?,
+            "reserve" => self.reserve(cmd, end, covered, rules)?,
             "accept" | "abort" | "cancel_job" | "finish" => {
                 fields(cmd, &["kind", "id"])?;
                 let key = id(cmd, "id")?;
+                if kind == "abort" && rules == QueueRules::Current && self.waiting.contains_key(key)
+                {
+                    return self.withdraw(key, end, marker);
+                }
                 let t = self.rows.get_mut(key).context("NO_TRANSFER")?;
                 match kind {
                     "cancel_job" => {
@@ -295,6 +471,11 @@ impl Handoffs {
                                     .is_some_and(|(won, p, _)| *won && *p <= covered),
                             "CHILD_INELIGIBLE"
                         );
+                        if rules == QueueRules::Current
+                            && let Some(cut) = self.canceled_at
+                        {
+                            t.cancel.get_or_insert(cut);
+                        }
                         t.child_state = if t.cancel.is_some() {
                             "canceled"
                         } else {

@@ -92,6 +92,12 @@ The supplied limited example uses audience `customer-demo`, version `1`, and tic
 
 **Clear** indicates that the named predicate is established within its modeled scope. **Block** means a required property fails. **Hold** preserves an unresolved question. A completed computation can include Hold. A permitted projection deliberately omits the global verdict.
 
+### Read a cohort minimum
+
+The saved question requires its minimum in both captures. A complete, nonempty population below that minimum blocks the comparison even if the other capture is incomplete. For example, one confirmed member and no other possible member cannot satisfy a minimum of two. A missing page or an unsettled second identity leaves that shortfall unproved. An empty selection or an expired question cannot establish a passing check.
+
+Read the paired assignments together. If every assignment falls short on one side, the population fails even if the failing side varies. A minimum shortfall alone does not establish a change in forwarding behavior. Keep the two dated scopes, their rules and the subject findings with the comparison.
+
 ### Understand a recovery result
 
 A service check belongs to one workload, terminal, operation, phase and declared path when the transaction plan supplies all those fields. The checkpoint lists expected and observed paths separately. The measured result can disagree with a forecast in either direction. That disagreement is a separate finding from the success of the transaction. Automatically protected members without a named plan have only their stated identity, path, isolation and workload checks.

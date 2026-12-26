@@ -30,6 +30,25 @@ const W: &str = "observer";
 const P: &str = "primary";
 const S: &str = "sink";
 
+// Admission is part of the ticket and of the durable decision. A reader
+// may encounter an unversioned prefix written before queued IDs owned rows.
+const QUEUE_POLICY: &str = "reserved-fifo";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum QueueRules {
+    Historic,
+    Current,
+}
+
+fn queue_rules(scope: &Scope, record: &V) -> Result<QueueRules> {
+    match (scope.profile.as_str(), record.get("queue_policy")) {
+        ("transfer", None) => Ok(QueueRules::Historic),
+        ("transfer", Some(v)) if v == QUEUE_POLICY => Ok(QueueRules::Current),
+        (_, None) => Ok(QueueRules::Current),
+        _ => bail!("QUEUE_POLICY"),
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Scope {

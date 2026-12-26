@@ -5,6 +5,9 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
+mod settlement;
+mod upgrade;
+
 fn reserve(key: &str, lane: &str) -> V {
     json!({"kind":"reserve", "id":key,"direction":lane,
         "job":format!("j-{key}"),"source":format!("s-{key}"),"arrival":format!("a-{key}"),
@@ -302,6 +305,44 @@ fn interrupted(folder: &Path) -> Result<()> {
     let row = request(folder, W, json!({"op":"transfer","id":"prior"}))?;
     assert_eq!(row["transfer"]["executions"], 1);
     assert_eq!(row["transfer"]["child_state"], "complete");
+    for cmd in [capacity(0), queue("north", "AB"), queue("south", "BA")] {
+        let entry = transaction(folder, &mut proof, cmd)?;
+        cover(folder, &mut proof, entry)?;
+    }
+    let canceled = transaction(folder, &mut proof, json!({"kind":"cancel"}))?;
+    let before = request(
+        folder,
+        P,
+        json!({"op":"transfer","epoch":7,"proof":proof,"id":"south"}),
+    )?;
+    assert_eq!(before["transfer"]["covered"], false);
+    assert_eq!(before["transfer"]["outcome"], "withdrawn");
+    cover(folder, &mut proof, canceled.clone())?;
+    for (id, direction) in [("north", "AB"), ("south", "BA")] {
+        let primary = request(
+            folder,
+            P,
+            json!({"op":"transfer","epoch":7,"proof":proof,"id":id}),
+        )?;
+        let observer = request(folder, W, json!({"op":"transfer","id":id}))?;
+        assert_eq!(primary, observer);
+        let receipt = &primary["transfer"];
+        assert_eq!(receipt["id"], id);
+        assert_eq!(receipt["direction"], direction);
+        assert_eq!(receipt["covered"], true);
+        assert_eq!(receipt["terminal_marker"], canceled["marker"]);
+        assert_eq!(receipt["outcome"], "withdrawn");
+        assert_eq!(receipt["executions"], 0);
+        assert_eq!(admit(&proof, change("abort", id))?["transfer"], *receipt);
+    }
+    let finish = request(folder, P, json!({"op":"drain","epoch":7,"proof":proof}))?;
+    assert_eq!(finish["drained"], true);
+    let earlier = request(folder, W, json!({"op":"transfer","id":"prior"}))?;
+    assert_eq!(row, earlier);
+    assert_eq!(
+        admit(&proof, change("head", "H2")).unwrap_err().to_string(),
+        "CANCELED"
+    );
     Ok(())
 }
 
@@ -312,6 +353,7 @@ fn reopened_journals_preserve_queue_order_and_coverage() -> Result<()> {
         let folder = Path::new(&path);
         ensure!(env::current_dir()? == folder, "test root");
         interrupted(folder)?;
+        upgrade::reopen_old_ticket(folder)?;
         fs::write(folder.join("completed"), b"covered")?;
         return Ok(());
     }

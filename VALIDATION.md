@@ -19,6 +19,18 @@ cargo run --locked --offline -p xtask -- test
 
 Use the matching staged executables and WebAssembly modules produced by `xtask`. Exercise both navigation directions between S4 and S5, the older routes and the finder. Confirm the local input, exported report and reopened result refer to the same review. Keep native interaction checks distinct from headless layout tests.
 
+### Windows presentation
+
+Keep the ordinary package unchanged. Use a working interactive session. Observe startup without flags and on a plain copy at a different path. Confirm the initial view, changing painted content, keyboard and pointer operation, accessible focus, resize, minimize and restore, file dialogs, export and a fresh reopen. Check both ordinary timing and `--native-vsync`. Repeat on compatible GPU hardware as well as the [Windows software adapter](https://learn.microsoft.com/en-us/windows/win32/direct3darticles/directx-warp) when available.
+
+The renderer records a bounded `NT_RENDERER` category at application creation. The Direct3D categories are `dx12-hardware`, `dx12-cpu` and `dx12-other`. A separately selected `--glow` session uses `glow`. A pre-start retry emits `NT_RENDERER_RETRY`. Neither an initialization message nor an error dialog proves a usable application. Keep any separately provisioned graphics environment distinct from an ordinary launch.
+
+Windows uses the pinned eframe and WGPU versions, the DX12 backend and the system FXC shader compiler. Keep dependency versions, checksums and applicable license notices with any separately prepared distribution. A diagnostic OpenGL provider is outside the ordinary five-file runtime set.
+
+### Saved reviews
+
+Retain the original executable and inputs for historical evidence. A changed computation or reader can invalidate a stored result. Keep the original intact and evaluate its input into a fresh destination. Do not substitute a recomputed answer for a historical receipt. For the current paired CLI, compare the Warehouse subtotal to its underlying assignments, the cohort population to both dated bounds, and disputed device policy to both source witnesses after reopening.
+
 ## Separate replay workspace
 
 These additional commands check TwinReplay from the same checkout. Provide the local SQLite import library through the build environment. Keep the controlled launcher and its inputs outside this source tree.
@@ -29,7 +41,7 @@ cargo clippy --manifest-path qualification/Cargo.toml --locked --offline --relea
 cargo test --manifest-path qualification/Cargo.toml --locked --offline --release
 ~~~
 
-Do not use study scores, worker unit tests or GitHub job timing as a substitute for an independently registered workload evaluation.
+Do not use study scores, worker unit tests or GitHub job timing as a substitute for an independently registered workload evaluation. The [transfer journal contract](qualification/TRANSFER.md) describes admission, cancellation, available journal space and upgrade behavior.
 
 ## What to verify
 

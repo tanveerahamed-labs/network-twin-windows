@@ -533,6 +533,13 @@ fn read_authority_precedes_conflict_comparison_for_device_and_controller() -> Re
         case.observations[0].permitted = Some(true);
         let readable = paths(&case)?;
         assert_eq!(reason(&readable, "cloud-conflict")?, Hold);
+        // The policy disagreement is not a proven deny. A device observation
+        // of the same tunnel on both legs separately defeats diversity.
+        assert!(!readable.summary.contains("denies"));
+        if observer == cloud::Observer::Device {
+            assert_eq!(reason(&readable, "cloud-fallback")?, Hold);
+            assert_eq!(reason(&readable, "cloud-diversity")?, Block);
+        }
         assert_eq!(
             readable.decision,
             if observer == cloud::Observer::Device {
@@ -738,14 +745,34 @@ fn same_revision_conflicts_cross_lanes_only_for_exact_authorized_claims() -> Res
         let conflict = paths(&case)?;
         assert_eq!(reason(&conflict, "cloud-diversity")?, Block);
         assert_eq!(reason(&conflict, "cloud-conflict")?, Hold);
-        assert_eq!(
-            reason(&conflict, "cloud-fallback")?,
-            if observer == cloud::Observer::Device {
-                Block
-            } else {
-                Hold
+        assert_eq!(reason(&conflict, "cloud-fallback")?, Hold);
+        assert_eq!(conflict.decision, Block);
+        assert!(!conflict.summary.contains("denies"));
+        if observer == cloud::Observer::Device {
+            for id in ["cloud-primary", "cloud-fallback"] {
+                let lane = conflict
+                    .findings
+                    .iter()
+                    .find(|f| f.id == id)
+                    .context("lane")?;
+                assert_eq!(lane.decision, Hold);
+                for index in [0, 1] {
+                    assert!(
+                        lane.witnesses
+                            .iter()
+                            .any(|p| p.ends_with(&format!("/observations/{index}")))
+                    );
+                }
+                // The fallback still explains its own stale observation.
+                // The primary must never cite that row as a contradiction.
+                assert_eq!(
+                    lane.witnesses
+                        .iter()
+                        .any(|p| p.ends_with("/observations/2")),
+                    id == "cloud-fallback"
+                );
             }
-        );
+        }
         let proof = conflict
             .findings
             .iter()
@@ -772,6 +799,18 @@ fn same_revision_conflicts_cross_lanes_only_for_exact_authorized_claims() -> Res
         );
         case.observations.reverse();
         assert_eq!(facts(conflict), facts(paths(&case)?));
+        // Keep the identical target and make the denial uncontested.
+        case.observations[2].route_policy = None;
+        let denied = paths(&case)?;
+        assert_eq!(reason(&denied, "cloud-diversity")?, Block);
+        assert_eq!(
+            reason(&denied, "cloud-fallback")?,
+            if observer == cloud::Observer::Device {
+                Block
+            } else {
+                Hold
+            }
+        );
     }
     Ok(())
 }
@@ -804,13 +843,96 @@ fn device_conflict_holds_but_measured_denial_wins() -> Result<()> {
     assert_eq!(paths(&case)?.decision, Hold);
     case.observations[2].interface_security = Some(false);
     case.observations[1].scope.account = None;
+    let disputed = paths(&case)?;
+    assert_eq!(reason(&disputed, "cloud-primary")?, Hold);
+    assert_eq!(reason(&disputed, "cloud-fallback")?, Hold);
+    assert_eq!(reason(&disputed, "cloud-conflict")?, Hold);
+    assert_eq!(disputed.decision, Hold);
+    assert!(!disputed.summary.contains("denies"));
+    let proof = disputed
+        .findings
+        .iter()
+        .find(|f| f.id == "cloud-conflict")
+        .unwrap();
+    for i in [0, 2] {
+        assert!(
+            proof
+                .witnesses
+                .iter()
+                .any(|p| p.ends_with(&format!("/observations/{i}")))
+        );
+    }
+    case.observations.reverse();
+    assert_eq!(facts(disputed), facts(paths(&case)?));
+    // Both devices now agree that the route is denied. Their dispute on
+    // interface security and the missing account remain in the same case.
+    for index in [0, 2] {
+        case.observations[index].route_policy = Some(false);
+    }
     let report = paths(&case)?;
     assert_eq!(reason(&report, "cloud-primary")?, Block);
     assert_eq!(reason(&report, "cloud-fallback")?, Hold);
     assert_eq!(reason(&report, "cloud-conflict")?, Hold);
     assert_eq!(report.decision, Block);
+    assert!(report.summary.contains("denies"));
     case.observations.reverse();
     assert_eq!(facts(report), facts(paths(&case)?));
+    Ok(())
+}
+
+#[test]
+fn an_intent_allow_does_not_cancel_an_effective_deny() -> Result<()> {
+    let mut case = cloud::example("separate-paths");
+    let mut plan = case.observations[0].clone();
+    plan.id = "planned".into();
+    plan.observer = cloud::Observer::Controller;
+    case.observations.push(plan);
+    case.observations[0].route_policy = Some(false);
+    let denied = paths(&case)?;
+    assert_eq!(reason(&denied, "cloud-conflict")?, Hold);
+    assert_eq!(reason(&denied, "cloud-primary")?, Block);
+    assert_eq!(denied.decision, Block);
+    case.observations.reverse();
+    assert_eq!(facts(denied), facts(paths(&case)?));
+    Ok(())
+}
+
+#[test]
+fn repeated_device_votes_do_not_override_equal_authority_or_hide_another_denial() -> Result<()> {
+    let mut case = cloud::example("separate-paths");
+    for n in 2..48 {
+        let mut row = case.observations[0].clone();
+        row.id = format!("copy-{n}");
+        row.route_policy = Some(false);
+        case.observations.push(row);
+    }
+    let disputed = paths(&case)?;
+    assert_eq!(reason(&disputed, "cloud-primary")?, Hold);
+    assert_eq!(disputed.decision, Hold);
+    assert_eq!(
+        disputed
+            .findings
+            .iter()
+            .find(|f| f.id == "cloud-conflict")
+            .unwrap()
+            .witnesses
+            .len(),
+        49
+    );
+    case.observations.reverse();
+    assert_eq!(facts(disputed), facts(paths(&case)?));
+    for row in &mut case.observations {
+        if row.lane == cloud::Lane::Primary {
+            row.interface_security = None;
+        }
+    }
+    case.observations[0].interface_security = Some(false);
+    let denied = paths(&case)?;
+    assert_eq!(reason(&denied, "cloud-conflict")?, Hold);
+    assert_eq!(reason(&denied, "cloud-primary")?, Block);
+    assert_eq!(denied.decision, Block);
+    case.observations.reverse();
+    assert_eq!(facts(denied), facts(paths(&case)?));
     Ok(())
 }
 

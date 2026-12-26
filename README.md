@@ -4,6 +4,8 @@ This branch integrates S5 Scale with the S4 accessibility candidate and the earl
 
 ## Opening Scale
 
+On Windows the ordinary desktop uses Direct3D 12. It prefers a compatible GPU and can use the Windows software adapter when available. No additional graphics files are part of the application package. For an OpenGL 2.0 or later display, use `NetworkTwin.exe --glow` to select the previous renderer explicitly. The same option works with a workspace flag such as `--scale`. If Direct3D initialization fails before the application opens, the desktop can try OpenGL once. It never restarts an initialized review. If neither path opens, check the interactive display session and graphics driver.
+
 Start the desktop as usual to open **S4 Extend**. Choose **S5 Scale** or press **Ctrl+Shift+5**. Start directly in Scale with `NetworkTwin.exe --scale`. **Ctrl+Shift+4** returns to Extend. **F6** opens the control finder. The other launch flags and workspaces remain available.
 
 To try the command line, use the paired Windows build described in [Validation](VALIDATION.md). These commands run built-in examples without creating a saved session.

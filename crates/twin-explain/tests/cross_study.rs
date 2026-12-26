@@ -15,6 +15,44 @@ fn fixture(study: Study, name: &str) -> Document {
 }
 
 #[test]
+fn warehouse_success_is_independent_of_a_failed_isolation_rule() {
+    use twin_explain::flow::{Prerequisite, Presence, SupportChoice};
+
+    let mut question = fixture(Study::Compare, "broad");
+    let Answer::Compare(known) = evaluate(&question).analysis else {
+        unreachable!()
+    };
+    assert_eq!(
+        (known.warehouse, known.isolation, known.mandatory),
+        (Clear, Block, Block)
+    );
+
+    let case::Evidence::Compare(pair) = &mut question.evidence else {
+        unreachable!()
+    };
+    let candidate = &mut pair.candidate;
+    candidate.support.path_a = Presence::Unknown;
+    candidate.support.path_b = Presence::Unknown;
+    candidate.card.support_choices = [Prerequisite::PathA, Prerequisite::PathB]
+        .into_iter()
+        .map(|stage| SupportChoice {
+            stage,
+            variable: "maintenance".into(),
+            available_when: false,
+            source: "schedule".into(),
+        })
+        .collect();
+    let Answer::Compare(conditional) = evaluate(&question).analysis else {
+        unreachable!()
+    };
+    assert_eq!(conditional.warehouse, Hold);
+    assert_eq!(
+        (conditional.isolation, conditional.mandatory),
+        (Block, Block)
+    );
+}
+
+#[test]
 fn catalogue_is_closed_and_questions_are_replayable() {
     for study in [
         Study::Flow,

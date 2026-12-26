@@ -4,6 +4,36 @@
 use super::*;
 use std::collections::VecDeque;
 
+// Reserve, observe and cover are three distinct writes. At the covered
+// tip use the real next state. A missing decision body may add a waiter
+// and require a capacity reset, so charge its worst case until covered.
+pub(super) fn transfer_frames(
+    state: &State,
+    cmd: &V,
+    auth: &Auth,
+    tip: u64,
+    uncovered: usize,
+) -> Result<usize> {
+    let before = state.transfers.settlement_steps();
+    let steps = if uncovered == 0 {
+        let mut next = state.clone();
+        next.apply(cmd, auth, tip + 1, EMPTY, tip)?;
+        next.transfers.settlement_steps()
+    } else {
+        before + 4 * (uncovered + 1)
+    };
+    // Do not spend the last publication, refusal or recovery slots on
+    // competing work. A shrinking suffix may use the reserved space.
+    let margin = if steps > 0 && steps >= before {
+        3 // one publication
+        + 2 // reserve and reject after expiry
+        + 2 // close and reopen
+    } else {
+        0
+    };
+    Ok(uncovered + 3 * (1 + steps) + margin)
+}
+
 pub(super) fn make_ticket(intent: &V, position: u64) -> Result<V> {
     seal(
         json!({"type":"ticket","intent":intent,"position":position}),
@@ -14,12 +44,13 @@ fn validates_ticket(r: &V, pending: &str) -> Result<()> {
     let mut auth = r["auth"].clone();
     ensure!(n(&auth, "tick")? >= n(r, "stage_tick")?, "CLOCK_REGRESSION");
     auth["tick"] = r["stage_tick"].clone();
-    let intent = seal(
-        json!({"type":"intent","scope":r["scope"],"auth":auth,"epoch":r["epoch"],
+    let mut intent = json!({"type":"intent","scope":r["scope"],"auth":auth,"epoch":r["epoch"],
         "begin":r["begin"],"prev":r["prev"],"cmd":r["cmd"],"objects":r["objects"],
-        "covered_before":r["covered_before"],"covered_hash":r["covered_hash"]}),
-        "stamp",
-    )?;
+        "covered_before":r["covered_before"],"covered_hash":r["covered_hash"]});
+    if let Some(policy) = r.get("queue_policy") {
+        intent["queue_policy"] = policy.clone();
+    }
+    let intent = seal(intent, "stamp")?;
     let ticket = make_ticket(&intent, n(r, "ticket_position")?)?;
     ensure!(
         ticket["stamp"] == pending && r["ticket_stamp"] == pending,
@@ -33,6 +64,22 @@ fn boundary(r: &V) -> V {
 }
 
 fn valid_rejection(data: &V) -> bool {
+    if data["type"] == "queue-upgrade-rejection" {
+        let ticket = &data["legacy_ticket"];
+        let intent = &ticket["intent"];
+        return data["reason"] == "QUEUE_POLICY"
+            && data["scope"]["profile"] == "transfer"
+            && ticket["type"] == "ticket"
+            && intent["type"] == "intent"
+            && check(ticket, "stamp").is_ok()
+            && check(intent, "stamp").is_ok()
+            && ticket["stamp"] == data["ticket_stamp"]
+            && intent.get("queue_policy").is_none()
+            && intent["scope"] == data["scope"]
+            && intent["epoch"] == data["epoch"]
+            && intent["begin"] == data["tip"]
+            && intent["prev"] == data["tip_hash"];
+    }
     matches!(
         (data["type"].as_str(), data["reason"].as_str()),
         (
@@ -449,6 +496,10 @@ impl Observer {
                 let intent = &q["intent"];
                 check(intent, "stamp")?;
                 ensure!(
+                    queue_rules(&self.log.scope, intent)? == QueueRules::Current,
+                    "QUEUE_POLICY"
+                );
+                ensure!(
                     intent["type"] == "intent" && Scope::parse(&intent["scope"])? == self.log.scope,
                     "INTENT_SCOPE"
                 );
@@ -465,6 +516,17 @@ impl Observer {
                     intent["auth"]["epoch"] == c.epoch && bytes(intent)?.len() <= MAX_RECORD / 2,
                     "INTENT_LIMIT"
                 );
+                if self.log.scope.profile == "transfer" {
+                    let auth =
+                        serde_json::from_value(intent["auth"].clone()).context("BAD_AUTH")?;
+                    self.log.require_frames(transfer_frames(
+                        &c.state,
+                        &intent["cmd"],
+                        &auth,
+                        c.tip,
+                        c.observed.len(),
+                    )?)?;
+                }
                 let ticket = make_ticket(intent, self.log.end)?;
                 let event = self.event(action, c.epoch, json!({"ticket_stamp":ticket["stamp"]}))?;
                 self.write(event)?;

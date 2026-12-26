@@ -275,13 +275,16 @@ impl Log {
         self.count += 1;
         Ok(())
     }
-    pub fn event(&self, mut data: V) -> Result<V> {
-        data["begin"] = json!(self.end);
-        data["prev"] = json!(self.last);
+    pub fn event(&self, data: V) -> Result<V> {
+        Self::frame(self.end, &self.last, data)
+    }
+    pub(super) fn frame(begin: u64, previous: &str, mut data: V) -> Result<V> {
+        data["begin"] = json!(begin);
+        data["prev"] = json!(previous);
         data["marker"] = json!(EMPTY);
-        data["end"] = json!(self.end);
+        data["end"] = json!(begin);
         for _ in 0..4 {
-            let end = self.end + bytes(&data)?.len() as u64 + 1;
+            let end = begin + bytes(&data)?.len() as u64 + 1;
             if data["end"] == end {
                 data.as_object_mut().context("EVENT")?.remove("marker");
                 return seal(data, "marker");
@@ -295,6 +298,10 @@ impl Log {
             !self.faulted && self.file.metadata()?.len() == self.end,
             "JOURNAL_CHANGED"
         );
+        Ok(())
+    }
+    pub fn require_frames(&self, frames: usize) -> Result<()> {
+        ensure!(fits(self.count, self.end, frames), "SETTLEMENT_SPACE");
         Ok(())
     }
     pub fn append(&mut self, event: &V) -> Result<()> {
@@ -326,6 +333,12 @@ impl Log {
     }
 }
 
+// A bound on the future encoded sizes, not an estimate from past averages.
+fn fits(used: usize, end: u64, frames: usize) -> bool {
+    frames <= TRANSACTIONS.saturating_sub(used)
+        && frames as u64 <= DISK_LIMIT.saturating_sub(end) / MAX_RECORD as u64
+}
+
 fn create_blob(name: &str) -> Result<()> {
     create(name)
 }
@@ -333,6 +346,16 @@ fn create_blob(name: &str) -> Result<()> {
 #[cfg(test)]
 mod obligation_tests {
     use super::*;
+    #[test]
+    fn settlement_requires_both_remaining_slots_and_bytes() {
+        let end = DISK_LIMIT - 9 * MAX_RECORD as u64;
+        assert!(fits(TRANSACTIONS - 9, end, 9));
+        assert!(!fits(TRANSACTIONS - 8, end, 9));
+        assert!(!fits(TRANSACTIONS - 9, end + 1, 9));
+        // A reserve and an observation alone cannot certify room for cover.
+        assert!(!fits(8190, BASE, 3));
+    }
+
     #[test]
     fn only_a_genuine_first_publication_can_create_material() {
         let mut required = BTreeSet::new();
