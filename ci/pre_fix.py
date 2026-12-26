@@ -55,7 +55,10 @@ def check_parent(git):
 
 def collect(prefix,text):
     results={}
-    for name,status in re.findall(r"^test (\S+) \.\.\. (ok|FAILED|ignored)(?:,.*)?$",text,re.M):
+    # libtest can embed a second harness's complete transcript in a failure
+    # description. Only the parent status section owns result identities.
+    parent,_,_=text.partition("\nfailures:")
+    for name,status in re.findall(r"^test (\S+) \.\.\. (ok|FAILED|ignored)(?:,.*)?$",parent,re.M):
         require(name not in results,"Repeated test identity")
         results[name]=status
     expected={name:("FAILED" if name in RED else "ok")
@@ -66,8 +69,8 @@ def collect(prefix,text):
     require(results==expected,"Unexpected regression or control results")
     target=len(results)
     count=list(results.values()).count("FAILED")
-    require(count and f"test result: FAILED. {target-count} passed; {count} failed; 0 ignored; 0 measured;"
-            in text, "Missing failing test summary")
+    summary=f"test result: FAILED. {target-count} passed; {count} failed; 0 ignored; 0 measured;"
+    require(count and text.rstrip().splitlines()[-1].startswith(summary),"Missing outer failing test summary")
     return results
 
 
@@ -91,7 +94,7 @@ def subset(label,prefix,args,extra):
            stdout=digest(result.stdout),stderr=digest(result.stderr))
     out=q.decode(result.stdout)
     for line in (out+"\n"+q.decode(result.stderr)).splitlines():
-        if line.strip().startswith(("thread ","left:","right:","assertion ","called ","Error:","test result:")):
+        if line.strip().startswith(("thread ","left:","right:","assertion ","called ","Error:","test result:","test ")):
             report("REPRO_DETAIL",group=label,detail=line[:300])
     require(result.returncode==101 and sha(exe)==before,"Expected failing Rust assertions")
     return collect(prefix,out)
@@ -124,4 +127,6 @@ def reproduce(package,offline,replay):
            failed=sorted(k for k,v in cases.items() if v=="FAILED"),
            passed=sorted(k for k,v in cases.items() if v=="ok"))
     require(not issues and len(cases)==len(RED)+len(GREEN),"Incomplete defect evidence")
-    raise SystemExit("Expected failures on the previous implementation. Apply the fixes before full verification.")
+    # This diagnostic never turns an application test failure into a passing build.
+    if any(status=="FAILED" for status in cases.values()):
+        raise SystemExit("Regression assertions failed on the pre-fix tree. See REPRO_FINISH for the actual results.")
